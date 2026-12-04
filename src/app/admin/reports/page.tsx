@@ -95,6 +95,18 @@ export default function AdminReportsPage() {
   const [customStart, setCustomStart] = useState(() => addIstDays(toIstDateString(), -29));
   const [customEnd, setCustomEnd] = useState(() => toIstDateString());
   const [data, setData] = useState<ReportPayload | null>(null);
+  const [ratings, setRatings] = useState<{
+    totalCount: number;
+    overallAverage: number;
+    recent: Array<{
+      id: string;
+      mealDate: string;
+      mealType: string;
+      score: number;
+      comment: string | null;
+      studentLabel: string;
+    }>;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -104,10 +116,16 @@ export default function AdminReportsPage() {
       params.set("startDate", customStart);
       params.set("endDate", customEnd);
     }
-    const res = await fetch(`/api/admin/reports?${params.toString()}`);
+    const [res, ratingsRes] = await Promise.all([
+      fetch(`/api/admin/reports?${params.toString()}`),
+      fetch("/api/admin/ratings"),
+    ]);
     const json = (await res.json()) as ReportPayload & { error?: { message: string } };
     if (!res.ok) return setError(json.error?.message ?? "Failed to load reports.");
     setData(json);
+    if (ratingsRes.ok) {
+      setRatings(await ratingsRes.json());
+    }
   }, [customEnd, customStart, range, view]);
 
   useEffect(() => {
@@ -350,6 +368,31 @@ export default function AdminReportsPage() {
                 </CardContent>
               </Card>
             </div>
+
+            {ratings && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">
+                    Student Meal Ratings (Avg: {ratings.overallAverage}/5 across{" "}
+                    {ratings.totalCount} rating(s))
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs">
+                  {ratings.recent.slice(0, 10).map((rt) => (
+                    <div key={rt.id} className="flex justify-between border-b pb-1.5">
+                      <span>
+                        <strong>{rt.mealDate}</strong> {rt.mealType} &middot; {rt.studentLabel}
+                        {rt.comment ? ` — "${rt.comment}"` : ""}
+                      </span>
+                      <Badge variant="outline">{rt.score} / 5</Badge>
+                    </div>
+                  ))}
+                  {ratings.recent.length === 0 && (
+                    <p className="text-muted-foreground">No meal ratings submitted yet.</p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
           </>
         )}
       </div>

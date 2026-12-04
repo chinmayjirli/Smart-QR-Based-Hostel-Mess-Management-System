@@ -43,6 +43,9 @@ export default function StudentMealsPage() {
     MealType.LUNCH,
     MealType.DINNER,
   ]);
+  const [ratingMeal, setRatingMeal] = useState<MealType>(MealType.LUNCH);
+  const [ratingScore, setRatingScore] = useState(5);
+  const [ratingComment, setRatingComment] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -111,6 +114,26 @@ export default function StudentMealsPage() {
     if (!res.ok) return setError(json.error?.message ?? "Multi-day cancellation failed.");
     setMessage(`Cancelled ${json.cancelled?.length ?? 0} meal slots.`);
     await loadData();
+  };
+
+  const handleSubmitRating = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    const res = await fetch("/api/student/ratings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mealDate: toIstDateString(),
+        mealType: ratingMeal,
+        score: ratingScore,
+        comment: ratingComment || undefined,
+      }),
+    });
+    const json = (await res.json()) as { error?: { message: string } };
+    if (!res.ok) return setError(json.error?.message ?? "Rating submission failed.");
+    setMessage(`Saved your ${ratingScore}/5 rating for today's ${ratingMeal}.`);
+    setRatingComment("");
   };
 
   const mealStatusMap = new Map(upcomingMeals.map((m) => [`${m.mealDate}:${m.mealType}`, m]));
@@ -272,6 +295,45 @@ export default function StudentMealsPage() {
             </Card>
           ))}
         </div>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Rate Today&apos;s Meal</CardTitle>
+            <CardDescription>Share feedback (1-5 stars) visible in admin reports.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmitRating} className="grid gap-3 sm:grid-cols-4">
+              <select
+                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                value={ratingMeal}
+                onChange={(e) => setRatingMeal(e.target.value as MealType)}
+              >
+                <option value={MealType.BREAKFAST}>Breakfast</option>
+                <option value={MealType.LUNCH}>Lunch</option>
+                <option value={MealType.DINNER}>Dinner</option>
+              </select>
+              <select
+                className="h-10 rounded-md border border-input bg-background px-2 text-sm"
+                value={ratingScore}
+                onChange={(e) => setRatingScore(Number(e.target.value))}
+              >
+                {[5, 4, 3, 2, 1].map((n) => (
+                  <option key={n} value={n}>
+                    {n} Star{n > 1 ? "s" : ""}
+                  </option>
+                ))}
+              </select>
+              <Input
+                placeholder="Optional comment..."
+                value={ratingComment}
+                onChange={(e) => setRatingComment(e.target.value)}
+              />
+              <Button type="submit" size="sm">
+                Submit Rating
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
       </div>
     </StudentShell>
   );

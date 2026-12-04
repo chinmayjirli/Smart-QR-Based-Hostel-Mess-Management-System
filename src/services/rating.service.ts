@@ -1,0 +1,106 @@
+import { ApprovalStatus, MealType } from "@prisma/client";
+import { prisma } from "@/lib/db/prisma";
+import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { toIstDateString } from "@/lib/time/ist";
+
+export async function submitMealRating(input: {
+  userId: string;
+  mealDate: string;
+  mealType: MealType;
+  score: number;
+  comment?: string;
+  now?: Date;
+}) {
+  const todayIst = toIstDateString(input.now ?? new Date());
+  if (input.mealDate > todayIst) {
+    throw new BadRequestError("Cannot rate future meals.");
+  }
+  if (!Number.isInteger(input.score) || input.score < 1 || input.score > 5) {
+    throw new BadRequestError("Rating score must be an integer between 1 and 5.");
+  }
+
+  const profile = await prisma.studentProfile.findUnique({ where: { userId: input.userId } });
+  if (!profile) throw new NotFoundError("Student profile not found.");
+  if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
+    throw new ForbiddenError("Only approved students can submit meal ratings.");
+  }
+
+  return prisma.rating.upsert({
+    where: {
+      studentId_mealDate_mealType: {
+        studentId: profile.id,
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+      },
+    },
+    update: {
+      score: input.score,
+      comment: input.comment?.trim() || null,
+    },
+    create: {
+      studentId: profile.id,
+      mealDate: input.mealDate,
+      mealType: input.mealType,
+      score: input.score,
+      comment: input.comment?.trim() || null,
+    },
+  });
+}
+
+export async function getRatingsReportForAdmin(startDate?: string, endDate?: string) {
+  const ratings = await prisma.rating.findMany({
+    where: {
+      ...(startDate || endDate
+        ? {
+            mealDate: {
+              ...(startDate ? { gte: startDate } : {}),
+              ...(endDate ? { lte: endDate } : {}),
+            },
+          }
+        : {}),
+    },
+    include: {
+      student: {
+        select: {
+          messId: true,
+          user: { select: { name: true } },
+        },
+      },
+    },
+    orderBy: [{ mealDate: "desc" }, { createdAt: "desc" }],
+    take: 100,
+  });
+
+  const byMeal: Record<MealType, { count: number; sum: number; average: number }> = {
+    BREAKFAST: { count: 0, sum: 0, average: 0 },
+    LUNCH: { count: 0, sum: 0, average: 0 },
+    DINNER: { count: 0, sum: 0, average: 0 },
+  };
+
+  for (const r of ratings) {
+    byMeal[r.mealType].count += 1;
+    byMeal[r.mealType].sum += r.score;
+  }
+  for (const m of [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER]) {
+    const bucket = byMeal[m];
+    bucket.average = bucket.count > 0 ? Number((bucket.sum / bucket.count).toFixed(2)) : 0;
+  }
+
+  const totalCount = ratings.length;
+  const overallAverage =
+    totalCount > 0 ? Number((ratings.reduce((s, r) => s + r.score, 0) / totalCount).toFixed(2)) : 0;
+
+  return {
+    totalCount,
+    overallAverage,
+    byMeal,
+    recent: ratings.map((r) => ({
+      id: r.id,
+      mealDate: r.mealDate,
+      mealType: r.mealType,
+      score: r.score,
+      comment: r.comment,
+      studentLabel: `${r.student.user.name} (${r.student.messId ?? "N/A"})`,
+    })),
+  };
+}

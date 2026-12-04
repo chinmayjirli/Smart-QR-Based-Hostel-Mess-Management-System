@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
-import { formatIstDateTime, toIstDateString } from "@/lib/time/ist";
+import { formatIstDateTime, getDefaultQrMealTarget } from "@/lib/time/ist";
 
 interface PassPayload {
   pass: {
@@ -27,8 +27,9 @@ interface PassPayload {
 }
 
 export default function StudentQrPage() {
-  const [mealDate, setMealDate] = useState(() => toIstDateString());
-  const [mealType, setMealType] = useState<MealType>(MealType.LUNCH);
+  const [initialTarget] = useState(() => getDefaultQrMealTarget());
+  const [mealDate, setMealDate] = useState(initialTarget.mealDate);
+  const [mealType, setMealType] = useState<MealType>(initialTarget.mealType as MealType);
   const [passData, setPassData] = useState<PassPayload | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);

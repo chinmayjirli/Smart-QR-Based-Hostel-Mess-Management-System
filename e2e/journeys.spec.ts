@@ -108,13 +108,28 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     .click();
   await expect(studentPage.getByText(/Restored BREAKFAST/i)).toBeVisible();
 
-  // In DEMO_MODE=true, QR appears live without waiting for cut-off
+  // In DEMO_MODE=true, QR appears live without waiting for cut-off for the active/upcoming meal
   const qrIssueRes = await studentPage.evaluate(async () => {
-    const todayIst = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+    const now = new Date();
+    const ist = new Date(now.getTime() + 330 * 60 * 1000);
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    let targetDate = ist.toISOString().slice(0, 10);
+    let mealType: "BREAKFAST" | "LUNCH" | "DINNER" = "DINNER";
+    if (mins <= 630) {
+      mealType = "BREAKFAST";
+    } else if (mins <= 900) {
+      mealType = "LUNCH";
+    } else if (mins <= 1290) {
+      mealType = "DINNER";
+    } else {
+      const tomorrow = new Date(ist.getTime() + 24 * 60 * 60 * 1000);
+      targetDate = tomorrow.toISOString().slice(0, 10);
+      mealType = "BREAKFAST";
+    }
     const res = await fetch("/api/student/qr", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealDate: todayIst, mealType: "LUNCH" }),
+      body: JSON.stringify({ mealDate: targetDate, mealType }),
     });
     return res.json() as Promise<{ rotatingToken?: string }>;
   });

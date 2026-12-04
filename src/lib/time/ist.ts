@@ -169,3 +169,19 @@ export function getIstDayOfWeek(istDate: string): number {
   const { year, month, day } = parseIstDateParts(istDate);
   return new Date(Date.UTC(year, month - 1, day)).getUTCDay();
 }
+
+/**
+ * Selects the current or next upcoming meal (IST) based on default serving end times
+ * (Breakfast <= 10:30, Lunch <= 15:00, Dinner <= 21:30, otherwise next day's Breakfast).
+ */
+export function getDefaultQrMealTarget(now: Date = new Date()): {
+  mealDate: string;
+  mealType: "BREAKFAST" | "LUNCH" | "DINNER";
+} {
+  const istDate = toIstDateString(now);
+  const mins = toIstMinutesOfDay(now);
+  if (mins <= 630) return { mealDate: istDate, mealType: "BREAKFAST" };
+  if (mins <= 900) return { mealDate: istDate, mealType: "LUNCH" };
+  if (mins <= 1290) return { mealDate: istDate, mealType: "DINNER" };
+  return { mealDate: addIstDays(istDate, 1), mealType: "BREAKFAST" };
+}

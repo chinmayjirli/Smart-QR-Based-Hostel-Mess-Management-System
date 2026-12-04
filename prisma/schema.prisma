@@ -1,0 +1,491 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum PlanType {
+  MONTHLY
+  SEMESTER
+  YEAR
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  VOIDED
+  CLOSED
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+}
+
+enum CancellationStatus {
+  CANCELLED
+  UNCANCELLED
+}
+
+enum QrPassStatus {
+  ISSUED
+  SERVED
+  REVOKED
+  NO_SHOW
+}
+
+enum ServeMethod {
+  SCAN
+  MANUAL
+}
+
+enum RefundStatus {
+  PENDING
+  REFUNDED
+}
+
+enum OtpPurpose {
+  REGISTRATION
+  LOGIN
+  PASSWORD_RESET
+  ADD_ADMIN
+}
+
+model User {
+  id              String           @id @default(cuid())
+  email           String           @unique
+  name            String
+  passwordHash    String           @map("password_hash")
+  role            Role
+  isActive        Boolean          @default(true) @map("is_active")
+  sessionVersion  Int              @default(1) @map("session_version")
+  emailVerifiedAt DateTime?        @map("email_verified_at")
+  lastLoginAt     DateTime?        @map("last_login_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  studentProfile  StudentProfile?
+  trustedDevices  TrustedDevice[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]       @relation("AuditActor")
+
+  @@map("users")
+}
+
+model StudentProfile {
+  id                 String         @id @default(cuid())
+  userId             String         @unique @map("user_id")
+  usn                String?        @unique
+  releasedUsn        String?        @map("released_usn")
+  messId             String?        @unique @map("mess_id")
+  roomNumber         String         @map("room_number")
+  phoneEncrypted     String         @map("phone_encrypted")
+  photoThumbPath     String         @map("photo_thumb_path")
+  photoFullPath      String         @map("photo_full_path")
+  preferredPlanType  PlanType       @map("preferred_plan_type")
+  approvalStatus     ApprovalStatus @default(PENDING) @map("approval_status")
+  rejectionReason    String?        @map("rejection_reason")
+  suspensionReason   String?        @map("suspension_reason")
+  consentAcceptedAt  DateTime       @map("consent_accepted_at")
+  submittedAt        DateTime       @default(now()) @map("submitted_at")
+  reviewedById       String?        @map("reviewed_by_id")
+  reviewedAt         DateTime?      @map("reviewed_at")
+  renewalRequestedAt DateTime?      @map("renewal_requested_at")
+  leftMidPlanAt      DateTime?      @map("left_mid_plan_at")
+  createdAt          DateTime       @default(now()) @map("created_at")
+  updatedAt          DateTime       @updatedAt @map("updated_at")
+
+  user               User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptions      Subscription[]
+  cancellations      Cancellation[]
+  qrPasses           QrPass[]
+  guests             Guest[]
+  refunds            Refund[]
+  ratings            Rating[]
+  complaints         Complaint[]
+
+  @@index([approvalStatus, submittedAt])
+  @@map("student_profiles")
+}
+
+model Plan {
+  id            String         @id @default(cuid())
+  type          PlanType       @unique
+  name          String
+  durationDays  Int            @map("duration_days")
+  feePaise      Int            @map("fee_paise")
+  graceDays     Int            @default(5) @map("grace_days")
+  isActive      Boolean        @default(true) @map("is_active")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  subscriptions Subscription[]
+
+  @@map("plans")
+}
+
+model Subscription {
+  id              String             @id @default(cuid())
+  studentId       String             @map("student_id")
+  planId          String             @map("plan_id")
+  planType        PlanType           @map("plan_type")
+  amountPaidPaise Int                @map("amount_paid_paise")
+  paymentMode     PaymentMode        @map("payment_mode")
+  referenceNote   String?            @map("reference_note")
+  startDate       String             @map("start_date")
+  endDate         String             @map("end_date")
+  graceDays       Int                @default(5) @map("grace_days")
+  status          SubscriptionStatus @default(ACTIVE)
+  approvedById    String             @map("approved_by_id")
+  approvedAt      DateTime           @default(now()) @map("approved_at")
+  voidedById      String?            @map("voided_by_id")
+  voidedAt        DateTime?          @map("voided_at")
+  voidReason      String?            @map("void_reason")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+
+  student         StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  plan            Plan               @relation(fields: [planId], references: [id])
+
+  @@index([studentId, status])
+  @@index([endDate])
+  @@map("subscriptions")
+}
+
+model MealSetting {
+  id                       String   @id @default(cuid())
+  effectiveFrom            String   @unique @map("effective_from")
+  breakfastStartMin        Int      @default(450) @map("breakfast_start_min")
+  breakfastEndMin          Int      @default(630) @map("breakfast_end_min")
+  lunchStartMin            Int      @default(750) @map("lunch_start_min")
+  lunchEndMin              Int      @default(900) @map("lunch_end_min")
+  dinnerStartMin           Int      @default(1200) @map("dinner_start_min")
+  dinnerEndMin             Int      @default(1290) @map("dinner_end_min")
+  cutoffMinutesBefore      Int      @default(240) @map("cutoff_minutes_before")
+  guestCutoffMinutesBefore Int      @default(120) @map("guest_cutoff_minutes_before")
+  maxGuestsPerHostPerMeal  Int      @default(3) @map("max_guests_per_host_per_meal")
+  refundValuePaise         Int      @default(4000) @map("refund_value_paise")
+  guestMealFeePaise        Int      @default(6000) @map("guest_meal_fee_paise")
+  createdById              String?  @map("created_by_id")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  @@map("meal_settings")
+}
+
+model Term {
+  id          String   @id @default(cuid())
+  name        String
+  startDate   String   @map("start_date")
+  endDate     String   @map("end_date")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  refunds     Refund[]
+
+  @@map("terms")
+}
+
+model MenuItem {
+  id                   String   @id @default(cuid())
+  mealDate             String   @map("meal_date")
+  mealType             MealType @map("meal_type")
+  dishes               String[]
+  normalizedDishes     String[] @map("normalized_dishes")
+  isMealClosed         Boolean  @default(false) @map("is_meal_closed")
+  closedReason         String?  @map("closed_reason")
+  emergencyWindowUntil DateTime? @map("emergency_window_until")
+  updatedById          String?  @map("updated_by_id")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  @@unique([mealDate, mealType])
+  @@map("menu_items")
+}
+
+model MenuTemplate {
+  id               String   @id @default(cuid())
+  dayOfWeek        Int      @map("day_of_week")
+  mealType         MealType @map("meal_type")
+  dishes           String[]
+  normalizedDishes String[] @map("normalized_dishes")
+  updatedById      String?  @map("updated_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@unique([dayOfWeek, mealType])
+  @@map("menu_templates")
+}
+
+model MenuCycle {
+  id               String   @id @default(cuid())
+  cycleLength      Int      @map("cycle_length")
+  dayIndex         Int      @map("day_index")
+  mealType         MealType @map("meal_type")
+  dishes           String[]
+  normalizedDishes String[] @map("normalized_dishes")
+  anchorDate       String   @map("anchor_date")
+  updatedById      String?  @map("updated_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  @@unique([dayIndex, mealType])
+  @@map("menu_cycles")
+}
+
+model MenuHistory {
+  id          String   @id @default(cuid())
+  sourceType  String   @map("source_type")
+  targetKey   String   @map("target_key")
+  mealType    MealType @map("meal_type")
+  beforeJson  Json?    @map("before_json")
+  afterJson   Json     @map("after_json")
+  changedById String   @map("changed_by_id")
+  changedAt   DateTime @default(now()) @map("changed_at")
+
+  @@index([targetKey, mealType])
+  @@map("menu_history")
+}
+
+model Cancellation {
+  id            String             @id @default(cuid())
+  studentId     String             @map("student_id")
+  mealDate      String             @map("meal_date")
+  mealType      MealType           @map("meal_type")
+  status        CancellationStatus @default(CANCELLED)
+  refundPaise   Int                @map("refund_paise")
+  cancelledAt   DateTime           @default(now()) @map("cancelled_at")
+  uncancelledAt DateTime?          @map("uncancelled_at")
+  isAdminAction Boolean            @default(false) @map("is_admin_action")
+  adminId       String?            @map("admin_id")
+  reason        String?
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  student       StudentProfile     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, mealDate, mealType])
+  @@index([mealDate, mealType, status])
+  @@map("cancellations")
+}
+
+model MealSnapshot {
+  id              String   @id @default(cuid())
+  mealDate        String   @map("meal_date")
+  mealType        MealType @map("meal_type")
+  eligibleCount   Int      @map("eligible_count")
+  cancelledCount  Int      @map("cancelled_count")
+  prebookedGuests Int      @map("prebooked_guests")
+  walkInBuffer    Int      @default(0) @map("walk_in_buffer")
+  prepCount       Int      @map("prep_count")
+  lockedAt        DateTime @default(now()) @map("locked_at")
+
+  @@unique([mealDate, mealType])
+  @@map("meal_snapshots")
+}
+
+model QrPass {
+  id           String         @id @default(cuid())
+  studentId    String         @map("student_id")
+  mealDate     String         @map("meal_date")
+  mealType     MealType       @map("meal_type")
+  code         String         @unique
+  secret       String
+  status       QrPassStatus   @default(ISSUED)
+  serveMethod  ServeMethod?   @map("serve_method")
+  servedAt     DateTime?      @map("served_at")
+  servedById   String?        @map("served_by_id")
+  manualReason String?        @map("manual_reason")
+  issuedAt     DateTime       @default(now()) @map("issued_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  student      StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, mealDate, mealType])
+  @@index([mealDate, mealType, status])
+  @@map("qr_passes")
+}
+
+model Guest {
+  id            String         @id @default(cuid())
+  hostStudentId String?        @map("host_student_id")
+  mealDate      String         @map("meal_date")
+  mealType      MealType       @map("meal_type")
+  guestCount    Int            @map("guest_count")
+  amountPaise   Int            @map("amount_paise")
+  paymentMode   PaymentMode    @map("payment_mode")
+  isWalkIn      Boolean        @default(false) @map("is_walk_in")
+  qrCodes       String[]       @map("qr_codes")
+  qrSecret      String?        @map("qr_secret")
+  servedCount   Int            @default(0) @map("served_count")
+  recordedById  String         @map("recorded_by_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  hostStudent   StudentProfile? @relation(fields: [hostStudentId], references: [id], onDelete: SetNull)
+
+  @@index([mealDate, mealType])
+  @@map("guests")
+}
+
+model Refund {
+  id            String         @id @default(cuid())
+  termId        String         @map("term_id")
+  studentId     String         @map("student_id")
+  amountPaise   Int            @map("amount_paise")
+  status        RefundStatus   @default(PENDING)
+  referenceNote String?        @map("reference_note")
+  paidAt        DateTime?      @map("paid_at")
+  paidById      String?        @map("paid_by_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  term          Term           @relation(fields: [termId], references: [id])
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([termId, studentId])
+  @@map("refunds")
+}
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String    @map("user_id")
+  title       String
+  body        String
+  channel     String    @default("IN_APP")
+  readAt      DateTime? @map("read_at")
+  emailSentAt DateTime? @map("email_sent_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+model Rating {
+  id        String         @id @default(cuid())
+  studentId String         @map("student_id")
+  mealDate  String         @map("meal_date")
+  mealType  MealType       @map("meal_type")
+  score     Int
+  comment   String?
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  student   StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, mealDate, mealType])
+  @@map("ratings")
+}
+
+model Complaint {
+  id            String         @id @default(cuid())
+  studentId     String         @map("student_id")
+  subject       String
+  message       String
+  isReadByAdmin Boolean        @default(false) @map("is_read_by_admin")
+  readAt        DateTime?      @map("read_at")
+  readById      String?        @map("read_by_id")
+  createdAt     DateTime       @default(now()) @map("created_at")
+
+  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([isReadByAdmin, createdAt])
+  @@map("complaints")
+}
+
+model RecipeCache {
+  id                 String   @id @default(cuid())
+  normalizedDishName String   @unique @map("normalized_dish_name")
+  displayName        String   @map("display_name")
+  ingredientsJson    Json     @map("ingredients_json")
+  source             String   @default("GEMINI")
+  editedById         String?  @map("edited_by_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  @@map("recipes_cache")
+}
+
+model OtpCode {
+  id         String     @id @default(cuid())
+  email      String
+  purpose    OtpPurpose
+  codeHash   String     @map("code_hash")
+  attempts   Int        @default(0)
+  maxAttempts Int       @default(3) @map("max_attempts")
+  expiresAt  DateTime   @map("expires_at")
+  consumedAt DateTime?  @map("consumed_at")
+  createdAt  DateTime   @default(now()) @map("created_at")
+
+  @@index([email, purpose, createdAt])
+  @@map("otp_codes")
+}
+
+model RateLimit {
+  id          String    @id @default(cuid())
+  key         String    @unique
+  count       Int       @default(0)
+  windowStart DateTime  @default(now()) @map("window_start")
+  lockedUntil DateTime? @map("locked_until")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@map("rate_limits")
+}
+
+model TrustedDevice {
+  id         String    @id @default(cuid())
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  userAgent  String?   @map("user_agent")
+  expiresAt  DateTime  @map("expires_at")
+  lastUsedAt DateTime  @default(now()) @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("trusted_devices")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?  @map("actor_id")
+  actorRole  String   @map("actor_role")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  beforeJson Json?    @map("before_json")
+  afterJson  Json?    @map("after_json")
+  ipAddress  String?  @map("ip_address")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([targetType, targetId])
+  @@index([createdAt])
+  @@map("audit_log")
+}

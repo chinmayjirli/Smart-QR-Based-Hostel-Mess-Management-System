@@ -1,0 +1,283 @@
+import { ApprovalStatus, PaymentMode, PlanType, Role } from "@prisma/client";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { prisma } from "@/lib/db/prisma";
+import { ConflictError, TooManyRequestsError } from "@/lib/errors";
+import { encryptPhone, hashPassword } from "@/lib/security/crypto";
+import {
+  ACCOUNT_LOCKOUT_MS,
+  assertAccountNotLocked,
+  clearPasswordFailures,
+  enforceIpRateLimit,
+  MAX_PASSWORD_FAILURES,
+  recordPasswordFailure,
+} from "@/lib/security/rate-limit";
+import { auditLogRepository } from "@/repositories/audit-log.repository";
+import { userRepository } from "@/repositories/user.repository";
+import {
+  approvePendingStudent,
+  rejectPendingStudent,
+  voidApprovalSubscription,
+} from "@/services/approval.service";
+
+async function resetTestDatabase() {
+  // Truncate all tables except audit_log (which is insert-only via trigger).
+  // Use a separate clean slate for other tables and restart mess_id_seq.
+  await prisma.$executeRawUnsafe(`
+    TRUNCATE TABLE
+      "trusted_devices",
+      "rate_limits",
+      "otp_codes",
+      "complaints",
+      "ratings",
+      "notifications",
+      "refunds",
+      "guests",
+      "qr_passes",
+      "meal_snapshots",
+      "cancellations",
+      "menu_history",
+      "menu_cycles",
+      "menu_templates",
+      "menu_items",
+      "terms",
+      "meal_settings",
+      "subscriptions",
+      "plans",
+      "student_profiles",
+      "users"
+    RESTART IDENTITY CASCADE;
+  `);
+  await prisma.$executeRawUnsafe(`ALTER SEQUENCE "mess_id_seq" RESTART WITH 1;`);
+}
+
+async function seedAdminAndPlans() {
+  const pwHash = await hashPassword("AdminTestPass123!");
+  const admin1 = await prisma.user.create({
+    data: {
+      email: "admin1@test.edu",
+      name: "Admin One",
+      passwordHash: pwHash,
+      role: Role.ADMIN,
+      isActive: true,
+      emailVerifiedAt: new Date(),
+    },
+  });
+  const admin2 = await prisma.user.create({
+    data: {
+      email: "admin2@test.edu",
+      name: "Admin Two",
+      passwordHash: pwHash,
+      role: Role.ADMIN,
+      isActive: true,
+      emailVerifiedAt: new Date(),
+    },
+  });
+
+  await prisma.plan.create({
+    data: {
+      type: PlanType.MONTHLY,
+      name: "Monthly",
+      durationDays: 30,
+      feePaise: 300000,
+      graceDays: 5,
+      isActive: true,
+    },
+  });
+
+  return { admin1, admin2, adminPassword: "AdminTestPass123!" };
+}
+
+async function createPendingStudent(email: string, usn: string) {
+  return userRepository.createStudentWithProfile({
+    email,
+    name: `Student ${usn}`,
+    passwordHash: await hashPassword("StudentPass123!"),
+    usn,
+    roomNumber: "B-101",
+    phoneEncrypted: encryptPhone("9876543210"),
+    photoThumbPath: "students/00000000000000000000000000000001/thumb.webp",
+    photoFullPath: "students/00000000000000000000000000000001/full.webp",
+    preferredPlanType: PlanType.MONTHLY,
+    consentAcceptedAt: new Date(),
+  });
+}
+
+describe("Phase 1 Real-PostgreSQL Integration Tests", () => {
+  beforeEach(async () => {
+    await resetTestDatabase();
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("enforces concurrent approval first-action-wins in PostgreSQL", async () => {
+    const { admin1, admin2 } = await seedAdminAndPlans();
+    const { profile } = await createPendingStudent("concurrent@test.edu", "1MS23CS101");
+
+    const results = await Promise.allSettled([
+      approvePendingStudent({
+        profileId: profile.id,
+        adminUserId: admin1.id,
+        planType: PlanType.MONTHLY,
+        amountPaidPaise: 300000,
+        paymentMode: PaymentMode.UPI,
+        startDate: "2026-12-01",
+        ipAddress: "127.0.0.1",
+      }),
+      approvePendingStudent({
+        profileId: profile.id,
+        adminUserId: admin2.id,
+        planType: PlanType.MONTHLY,
+        amountPaidPaise: 300000,
+        paymentMode: PaymentMode.CASH,
+        startDate: "2026-12-01",
+        ipAddress: "127.0.0.1",
+      }),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === "fulfilled");
+    const rejected = results.filter((r) => r.status === "rejected");
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    if (rejected[0]?.status === "rejected") {
+      expect(rejected[0].reason).toBeInstanceOf(ConflictError);
+    }
+
+    const subs = await prisma.subscription.findMany({ where: { studentId: profile.id } });
+    expect(subs).toHaveLength(1);
+  });
+
+  it("enforces unique email/USN constraints and allows reuse only after reject-and-release-USN", async () => {
+    const { admin1 } = await seedAdminAndPlans();
+    const first = await createPendingStudent("s1@test.edu", "1MS23CS201");
+
+    // Duplicate email rejected by PostgreSQL unique constraint
+    await expect(createPendingStudent("s1@test.edu", "1MS23CS202")).rejects.toThrow();
+
+    // Duplicate USN rejected by PostgreSQL unique constraint
+    await expect(createPendingStudent("s2@test.edu", "1MS23CS201")).rejects.toThrow();
+
+    // Reject and release USN
+    await rejectPendingStudent({
+      profileId: first.profile.id,
+      adminUserId: admin1.id,
+      reason: "Wrong USN entered",
+      releaseUsn: true,
+      ipAddress: "127.0.0.1",
+    });
+
+    const updatedFirst = await prisma.studentProfile.findUnique({
+      where: { id: first.profile.id },
+    });
+    expect(updatedFirst?.usn).toBeNull();
+    expect(updatedFirst?.releasedUsn).toBe("1MS23CS201");
+
+    // Another student can now register with released USN 1MS23CS201
+    const second = await createPendingStudent("s2@test.edu", "1MS23CS201");
+    expect(second.profile.usn).toBe("1MS23CS201");
+  });
+
+  it("generates unique MESS IDs from PostgreSQL sequence and never reuses them", async () => {
+    const { admin1, adminPassword } = await seedAdminAndPlans();
+    const s1 = await createPendingStudent("m1@test.edu", "1MS23CS301");
+    const s2 = await createPendingStudent("m2@test.edu", "1MS23CS302");
+
+    const a1 = await approvePendingStudent({
+      profileId: s1.profile.id,
+      adminUserId: admin1.id,
+      planType: PlanType.MONTHLY,
+      amountPaidPaise: 300000,
+      paymentMode: PaymentMode.UPI,
+      startDate: "2026-12-01",
+      ipAddress: "127.0.0.1",
+    });
+    expect(a1.messId).toBe("MESS-0001");
+
+    // Void approval, then re-approve same student -> keeps MESS-0001
+    await voidApprovalSubscription({
+      profileId: s1.profile.id,
+      subscriptionId: a1.subscription.id,
+      adminUserId: admin1.id,
+      adminPassword,
+      reason: "Correction",
+      newStatus: ApprovalStatus.PENDING,
+      ipAddress: "127.0.0.1",
+    });
+
+    const a1Again = await approvePendingStudent({
+      profileId: s1.profile.id,
+      adminUserId: admin1.id,
+      planType: PlanType.MONTHLY,
+      amountPaidPaise: 300000,
+      paymentMode: PaymentMode.CASH,
+      startDate: "2026-12-01",
+      ipAddress: "127.0.0.1",
+    });
+    expect(a1Again.messId).toBe("MESS-0001");
+
+    // Next student receives MESS-0002 (never MESS-0001)
+    const a2 = await approvePendingStudent({
+      profileId: s2.profile.id,
+      adminUserId: admin1.id,
+      planType: PlanType.MONTHLY,
+      amountPaidPaise: 300000,
+      paymentMode: PaymentMode.UPI,
+      startDate: "2026-12-01",
+      ipAddress: "127.0.0.1",
+    });
+    expect(a2.messId).toBe("MESS-0002");
+  });
+
+  it("blocks UPDATE and DELETE on audit_log via PostgreSQL trigger", async () => {
+    const entry = await auditLogRepository.insert({
+      actorRole: Role.ADMIN,
+      action: "TEST_AUDIT_EVENT",
+      targetType: "System",
+      targetId: "sys_1",
+      afterJson: { verified: true },
+    });
+
+    await expect(
+      prisma.$executeRawUnsafe(
+        `UPDATE "audit_log" SET "action" = 'TAMPERED' WHERE "id" = $1`,
+        entry.id
+      )
+    ).rejects.toThrow(/insert-only/i);
+
+    await expect(
+      prisma.$executeRawUnsafe(`DELETE FROM "audit_log" WHERE "id" = $1`, entry.id)
+    ).rejects.toThrow(/insert-only/i);
+  });
+
+  it("persists rate-limit and 15-minute lockout counters in PostgreSQL rate_limits table", async () => {
+    const t0 = new Date("2026-12-04T08:00:00.000Z");
+
+    for (let i = 1; i < MAX_PASSWORD_FAILURES; i++) {
+      const res = await recordPasswordFailure("locked@test.edu", t0);
+      expect(res.locked).toBe(false);
+    }
+    const fifth = await recordPasswordFailure("locked@test.edu", t0);
+    expect(fifth.locked).toBe(true);
+
+    await expect(
+      assertAccountNotLocked("locked@test.edu", new Date(t0.getTime() + 60_000))
+    ).rejects.toBeInstanceOf(TooManyRequestsError);
+
+    // Unlocked after 15 minutes
+    await expect(
+      assertAccountNotLocked("locked@test.edu", new Date(t0.getTime() + ACCOUNT_LOCKOUT_MS + 1))
+    ).resolves.toBeUndefined();
+
+    await clearPasswordFailures("locked@test.edu");
+    await expect(assertAccountNotLocked("locked@test.edu", t0)).resolves.toBeUndefined();
+
+    // IP rate limit persisted in PostgreSQL
+    await enforceIpRateLimit("203.0.113.10", "login", 2, 60_000, t0);
+    await enforceIpRateLimit("203.0.113.10", "login", 2, 60_000, t0);
+    await expect(enforceIpRateLimit("203.0.113.10", "login", 2, 60_000, t0)).rejects.toBeInstanceOf(
+      TooManyRequestsError
+    );
+  });
+});

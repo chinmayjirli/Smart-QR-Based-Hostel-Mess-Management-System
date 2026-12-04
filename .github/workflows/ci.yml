@@ -9,6 +9,20 @@ on:
 jobs:
   quality:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: mess_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -43,6 +57,11 @@ jobs:
 
       - name: Run unit and integration tests
         run: npm test
+
+      - name: Run real PostgreSQL integration tests
+        env:
+          TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/mess_test"
+        run: npm run test:integration
 
       - name: Build Next.js app
         env:

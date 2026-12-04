@@ -36,8 +36,9 @@ debug.log
 *.tsbuildinfo
 next-env.d.ts
 
-# Local dev photo fallback storage
+# Local dev photo fallback storage & temp integration test DB
 /.local-storage
+/.tmp-pg-test
 
 # OS
 .DS_Store

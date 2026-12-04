@@ -568,7 +568,7 @@ export async function manualLookupAndServeByMessId(input: {
     return { verdict: "PLAN_EXPIRED", message: "Student plan expired.", student: studentInfo };
   }
 
-  const [cancellation, schedule, existingPass] = await Promise.all([
+  const [cancellation, menuItem, schedule, existingPass] = await Promise.all([
     prisma.cancellation.findUnique({
       where: {
         studentId_mealDate_mealType: {
@@ -577,6 +577,9 @@ export async function manualLookupAndServeByMessId(input: {
           mealType: input.mealType,
         },
       },
+    }),
+    prisma.menuItem.findUnique({
+      where: { mealDate_mealType: { mealDate: input.mealDate, mealType: input.mealType } },
     }),
     getMealScheduleForDate(input.mealDate, input.mealType),
     prisma.qrPass.findUnique({
@@ -590,8 +593,12 @@ export async function manualLookupAndServeByMessId(input: {
     }),
   ]);
 
-  if (cancellation?.status === CancellationStatus.CANCELLED) {
+  if (cancellation?.status === CancellationStatus.CANCELLED || menuItem?.isMealClosed) {
     return { verdict: "CANCELLED", message: "Cancelled — do not serve.", student: studentInfo };
+  }
+
+  if (existingPass?.status === QrPassStatus.REVOKED) {
+    return { verdict: "REVOKED", message: "This QR pass was revoked.", student: studentInfo };
   }
 
   if (existingPass?.status === QrPassStatus.SERVED && existingPass.servedAt) {

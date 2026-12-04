@@ -9,6 +9,7 @@ import {
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { computeCappedRefundAddition } from "@/lib/money/paise";
+import { generateOpaqueToken } from "@/lib/security/crypto";
 import { addIstDays, diffIstDays, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
@@ -263,19 +264,56 @@ export async function uncancelMealForStudent(input: {
     }
   }
 
-  return prisma.cancellation.update({
-    where: {
-      studentId_mealDate_mealType: {
-        studentId: profile.id,
-        mealDate: input.mealDate,
-        mealType: input.mealType,
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.cancellation.findUnique({
+      where: {
+        studentId_mealDate_mealType: {
+          studentId: profile.id,
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+        },
       },
-    },
-    data: {
-      status: CancellationStatus.UNCANCELLED,
-      refundPaise: 0,
-      uncancelledAt: now,
-    },
+    });
+    if (!existing || existing.status !== CancellationStatus.CANCELLED) {
+      throw new BadRequestError("Meal is not currently cancelled.");
+    }
+
+    const updated = await tx.cancellation.update({
+      where: {
+        studentId_mealDate_mealType: {
+          studentId: profile.id,
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+        },
+      },
+      data: {
+        status: CancellationStatus.UNCANCELLED,
+        refundPaise: 0,
+        uncancelledAt: now,
+      },
+    });
+
+    const revokedPass = await tx.qrPass.findUnique({
+      where: {
+        studentId_mealDate_mealType: {
+          studentId: profile.id,
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+        },
+      },
+    });
+    if (revokedPass && revokedPass.status === QrPassStatus.REVOKED) {
+      await tx.qrPass.update({
+        where: { id: revokedPass.id },
+        data: {
+          status: QrPassStatus.ISSUED,
+          code: generateOpaqueToken(12),
+          secret: generateOpaqueToken(24),
+        },
+      });
+    }
+
+    return updated;
   });
 }
 
@@ -387,34 +425,35 @@ export async function adminToggleStudentMeal(input: {
         },
       });
 
-      if (isPostCutoff) {
-        const existingQr = await tx.qrPass.findUnique({
-          where: {
-            studentId_mealDate_mealType: {
-              studentId: profile.id,
-              mealDate: input.mealDate,
-              mealType: input.mealType,
-            },
+      const existingQr = await tx.qrPass.findUnique({
+        where: {
+          studentId_mealDate_mealType: {
+            studentId: profile.id,
+            mealDate: input.mealDate,
+            mealType: input.mealType,
+          },
+        },
+      });
+      if (existingQr && existingQr.status === QrPassStatus.REVOKED) {
+        await tx.qrPass.update({
+          where: { id: existingQr.id },
+          data: {
+            status: QrPassStatus.ISSUED,
+            code: generateOpaqueToken(12),
+            secret: generateOpaqueToken(24),
           },
         });
-        if (existingQr && existingQr.status === QrPassStatus.REVOKED) {
-          await tx.qrPass.update({
-            where: { id: existingQr.id },
-            data: { status: QrPassStatus.ISSUED },
-          });
-        } else if (!existingQr) {
-          const { generateOpaqueToken } = await import("@/lib/security/crypto");
-          await tx.qrPass.create({
-            data: {
-              studentId: profile.id,
-              mealDate: input.mealDate,
-              mealType: input.mealType,
-              code: generateOpaqueToken(12),
-              secret: generateOpaqueToken(24),
-              status: QrPassStatus.ISSUED,
-            },
-          });
-        }
+      } else if (!existingQr && isPostCutoff) {
+        await tx.qrPass.create({
+          data: {
+            studentId: profile.id,
+            mealDate: input.mealDate,
+            mealType: input.mealType,
+            code: generateOpaqueToken(12),
+            secret: generateOpaqueToken(24),
+            status: QrPassStatus.ISSUED,
+          },
+        });
       }
     }
 

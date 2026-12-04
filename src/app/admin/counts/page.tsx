@@ -64,7 +64,7 @@ export default function AdminCountsPage() {
               Snapshots lock at the IST cut-off; admin late changes are tracked separately.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Input
               type="date"
               className="w-40"
@@ -80,6 +80,12 @@ export default function AdminCountsPage() {
               <option value={MealType.LUNCH}>Lunch</option>
               <option value={MealType.DINNER}>Dinner</option>
             </select>
+            <a
+              href={`/api/admin/counts/evening-list?mealDate=${mealDate}`}
+              className="inline-flex h-10 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+            >
+              Download Offline List (CSV)
+            </a>
           </div>
         </div>
 

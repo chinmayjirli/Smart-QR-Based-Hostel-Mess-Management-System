@@ -12,6 +12,7 @@ export default function HomePage() {
   return (
     <AppShell
       navLinks={[
+        { href: "/menu-offline", label: "Offline Menu" },
         { href: "/login", label: "Login" },
         { href: "/register", label: "Student Register" },
         { href: "/admin/login", label: "Admin" },

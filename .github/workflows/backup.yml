@@ -1,0 +1,85 @@
+name: Daily Encrypted Backup
+
+on:
+  schedule:
+    # 20:30 UTC = 02:00 AM IST daily
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 16 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16 openssl
+
+      - name: Export PostgreSQL database & private photos
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+          SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.PROD_SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: ${{ secrets.PROD_SUPABASE_BUCKET || 'student-photos' }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          mkdir -p backup_bundle/photos
+          pg_dump "$DIRECT_URL" --no-owner --no-acl -F c -f backup_bundle/database.dump
+
+          # Export list of objects from Supabase Storage private bucket if configured
+          if [ -n "${SUPABASE_URL:-}" ] && [ -n "${SUPABASE_SERVICE_ROLE_KEY:-}" ]; then
+            node -e '
+              const fs = require("fs");
+              const path = require("path");
+              const url = process.env.SUPABASE_URL;
+              const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+              const bucket = process.env.SUPABASE_STORAGE_BUCKET || "student-photos";
+              async function run() {
+                const res = await fetch(`${url}/storage/v1/object/list/${bucket}`, {
+                  method: "POST",
+                  headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+                  body: JSON.stringify({ prefix: "students", limit: 2000, offset: 0 })
+                });
+                if (!res.ok) return;
+                const folders = await res.json();
+                for (const folder of folders) {
+                  if (!folder.name) continue;
+                  const subRes = await fetch(`${url}/storage/v1/object/list/${bucket}`, {
+                    method: "POST",
+                    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+                    body: JSON.stringify({ prefix: `students/${folder.name}`, limit: 10 })
+                  });
+                  if (!subRes.ok) continue;
+                  const files = await subRes.json();
+                  for (const file of files) {
+                    const objPath = `students/${folder.name}/${file.name}`;
+                    const dl = await fetch(`${url}/storage/v1/object/${bucket}/${objPath}`, {
+                      headers: { Authorization: `Bearer ${key}` }
+                    });
+                    if (dl.ok) {
+                      const out = path.join("backup_bundle/photos", objPath);
+                      fs.mkdirSync(path.dirname(out), { recursive: true });
+                      fs.writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
+                    }
+                  }
+                }
+              }
+              run().catch((e) => { console.error(e); process.exit(1); });
+            '
+          fi
+
+          STAMP=$(date -u +%Y%m%d-%H%M%S)
+          tar -czf "backup-${STAMP}.tar.gz" backup_bundle
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "backup-${STAMP}.tar.gz" -out "backup-${STAMP}.tar.gz.enc" -pass env:BACKUP_ENCRYPTION_PASSPHRASE
+          rm -rf backup_bundle "backup-${STAMP}.tar.gz"
+
+      - name: Upload private encrypted backup artifact (14-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: mess-encrypted-backup-${{ github.run_id }}
+          path: backup-*.tar.gz.enc
+          retention-days: 14

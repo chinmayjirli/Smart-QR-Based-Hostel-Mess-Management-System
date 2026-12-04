@@ -39,7 +39,7 @@ This script guides a smooth 10-minute presentation for your project guide using 
 
 ### 1:30 – 3:00 | Admin Login (Always OTP) & Student Approval
 
-1. **(Admin Window)**: Open `/admin/login`. Sign in with `admin@example.edu` / `ChangeMeStrongPass123!`.
+1. **(Admin Window)**: Navigate directly to the hidden staff URL `/admin/login` (or sign in via `/login` — role-based routing automatically sends admins to `/admin` after mandatory OTP). Sign in with `admin@example.edu` / `ChangeMeStrongPass123!`.
    - Point out to the guide: **Admins require an email OTP on every login** (no "Remember this device" bypass). Enter the OTP.
 2. **(Admin Dashboard `/admin`)**:
    - Point out **Pending Approvals** (highlighting `1ms23cs012@demo.edu` as `>24 hours`), **Today's Meal Counts**, and **Plans Expiring Soon** (`1ms23cs010@demo.edu`).

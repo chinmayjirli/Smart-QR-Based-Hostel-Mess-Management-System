@@ -115,15 +115,14 @@ export default function LoginPage() {
       navLinks={[
         { href: "/", label: "Home" },
         { href: "/register", label: "Register" },
-        { href: "/admin/login", label: "Admin Login" },
       ]}
     >
       <div className="mx-auto max-w-md">
         <Card>
           <CardHeader>
-            <CardTitle className="text-xl">Student Login</CardTitle>
+            <CardTitle className="text-xl">Sign In</CardTitle>
             <CardDescription>
-              Sign in with your password and email OTP (trusted devices last 30 days).
+              Sign in with your email, password, and OTP (students can trust a browser for 30 days).
             </CardDescription>
           </CardHeader>
           <CardContent>

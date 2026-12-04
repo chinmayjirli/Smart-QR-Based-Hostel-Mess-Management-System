@@ -15,7 +15,6 @@ export default function HomePage() {
         { href: "/menu-offline", label: "Offline Menu" },
         { href: "/login", label: "Login" },
         { href: "/register", label: "Student Register" },
-        { href: "/admin/login", label: "Admin" },
       ]}
     >
       <div className="space-y-8">
@@ -44,12 +43,6 @@ export default function HomePage() {
               className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-background px-5 text-sm font-medium shadow-sm hover:bg-accent"
             >
               Student Login
-            </Link>
-            <Link
-              href="/admin/login"
-              className="inline-flex h-10 items-center justify-center rounded-md bg-secondary px-5 text-sm font-medium text-secondary-foreground hover:bg-secondary/80"
-            >
-              Admin Portal
             </Link>
           </div>
         </section>

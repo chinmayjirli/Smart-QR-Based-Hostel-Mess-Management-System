@@ -1,0 +1,553 @@
+import {
+  ApprovalStatus,
+  PaymentMode,
+  PlanType,
+  Prisma,
+  Role,
+  SubscriptionStatus,
+} from "@prisma/client";
+import { prisma } from "@/lib/db/prisma";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+} from "@/lib/errors";
+import { encryptPhone, verifyPassword } from "@/lib/security/crypto";
+import { addIstDays } from "@/lib/time/ist";
+import { auditLogRepository } from "@/repositories/audit-log.repository";
+import { planRepository } from "@/repositories/plan.repository";
+import { studentRepository } from "@/repositories/student.repository";
+import { userRepository } from "@/repositories/user.repository";
+
+export const PENDING_HIGHLIGHT_MS = 24 * 60 * 60 * 1000;
+
+export function isPendingOver24Hours(submittedAt: Date, now: Date = new Date()): boolean {
+  return now.getTime() - submittedAt.getTime() >= PENDING_HIGHLIGHT_MS;
+}
+
+/**
+ * Computes inclusive endDate in IST.
+ * Monthly plan is always 30 days from startDate (startDate + 29 inclusive days).
+ */
+export function calculatePlanEndDate(
+  startDate: string,
+  planType: PlanType,
+  configuredDurationDays: number
+): string {
+  const effectiveDuration = planType === PlanType.MONTHLY ? 30 : configuredDurationDays;
+  return addIstDays(startDate, effectiveDuration - 1);
+}
+
+export async function approvePendingStudent(input: {
+  profileId: string;
+  adminUserId: string;
+  planType: PlanType;
+  amountPaidPaise: number;
+  paymentMode: PaymentMode;
+  referenceNote?: string;
+  startDate: string;
+  ipAddress: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentProfile.findUnique({
+      where: { id: input.profileId },
+      include: { user: true },
+    });
+    if (!existing) {
+      throw new NotFoundError("Student profile not found.");
+    }
+
+    const plan = await planRepository.findByType(input.planType, tx);
+    if (!plan || !plan.isActive) {
+      throw new BadRequestError("Selected plan is unavailable.");
+    }
+
+    const messId = existing.messId ?? (await studentRepository.nextMessId(tx));
+    const claimedCount = await studentRepository.claimPendingForApproval(
+      input.profileId,
+      {
+        messId,
+        reviewedById: input.adminUserId,
+        reviewedAt: now,
+      },
+      tx
+    );
+
+    if (claimedCount === 0) {
+      throw new ConflictError(
+        "This student application was already processed by another admin.",
+        "ALREADY_PROCESSED"
+      );
+    }
+
+    const endDate = calculatePlanEndDate(input.startDate, plan.type, plan.durationDays);
+
+    const subscription = await studentRepository.createSubscription(
+      {
+        studentId: existing.id,
+        planId: plan.id,
+        planType: plan.type,
+        amountPaidPaise: input.amountPaidPaise,
+        paymentMode: input.paymentMode,
+        referenceNote: input.referenceNote?.trim() || null,
+        startDate: input.startDate,
+        endDate,
+        graceDays: plan.graceDays,
+        approvedById: input.adminUserId,
+      },
+      tx
+    );
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "STUDENT_APPROVED",
+        targetType: "StudentProfile",
+        targetId: existing.id,
+        beforeJson: { approvalStatus: existing.approvalStatus, messId: existing.messId },
+        afterJson: {
+          approvalStatus: ApprovalStatus.APPROVED,
+          messId,
+          subscriptionId: subscription.id,
+          planType: subscription.planType,
+          amountPaidPaise: subscription.amountPaidPaise,
+          paymentMode: subscription.paymentMode,
+          startDate: subscription.startDate,
+          endDate: subscription.endDate,
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { messId, subscription };
+  });
+}
+
+export async function rejectPendingStudent(input: {
+  profileId: string;
+  adminUserId: string;
+  reason: string;
+  releaseUsn: boolean;
+  ipAddress: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
+    if (!existing) {
+      throw new NotFoundError("Student profile not found.");
+    }
+
+    const updateData: Prisma.StudentProfileUpdateManyMutationInput = {
+      approvalStatus: ApprovalStatus.REJECTED,
+      rejectionReason: input.reason.trim(),
+      reviewedById: input.adminUserId,
+      reviewedAt: now,
+      ...(input.releaseUsn && existing.usn ? { releasedUsn: existing.usn, usn: null } : {}),
+    };
+
+    const result = await tx.studentProfile.updateMany({
+      where: {
+        id: input.profileId,
+        approvalStatus: ApprovalStatus.PENDING,
+      },
+      data: updateData,
+    });
+
+    if (result.count === 0) {
+      throw new ConflictError(
+        "This student application was already processed by another admin.",
+        "ALREADY_PROCESSED"
+      );
+    }
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: input.releaseUsn ? "STUDENT_REJECTED_USN_RELEASED" : "STUDENT_REJECTED",
+        targetType: "StudentProfile",
+        targetId: existing.id,
+        beforeJson: { approvalStatus: existing.approvalStatus, usn: existing.usn },
+        afterJson: {
+          approvalStatus: ApprovalStatus.REJECTED,
+          rejectionReason: input.reason.trim(),
+          usn: input.releaseUsn ? null : existing.usn,
+          releasedUsn: input.releaseUsn ? existing.usn : existing.releasedUsn,
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { rejected: true, releasedUsn: input.releaseUsn };
+  });
+}
+
+export async function reverseStudentRejection(input: {
+  profileId: string;
+  adminUserId: string;
+  ipAddress: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
+    if (!existing) {
+      throw new NotFoundError("Student profile not found.");
+    }
+    if (existing.approvalStatus !== ApprovalStatus.REJECTED) {
+      throw new BadRequestError("Only rejected applications can be reversed.");
+    }
+
+    let restoredUsn = existing.usn;
+    if (!restoredUsn && existing.releasedUsn) {
+      const taken = await tx.studentProfile.findUnique({
+        where: { usn: existing.releasedUsn },
+      });
+      if (taken) {
+        throw new ConflictError(
+          `Cannot reverse rejection automatically because USN ${existing.releasedUsn} was already claimed by another registration.`
+        );
+      }
+      restoredUsn = existing.releasedUsn;
+    }
+
+    await tx.studentProfile.update({
+      where: { id: existing.id },
+      data: {
+        approvalStatus: ApprovalStatus.PENDING,
+        rejectionReason: null,
+        usn: restoredUsn,
+        releasedUsn: null,
+        submittedAt: new Date(),
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "STUDENT_REJECTION_REVERSED",
+        targetType: "StudentProfile",
+        targetId: existing.id,
+        beforeJson: { approvalStatus: existing.approvalStatus, usn: existing.usn },
+        afterJson: { approvalStatus: ApprovalStatus.PENDING, usn: restoredUsn },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { approvalStatus: ApprovalStatus.PENDING };
+  });
+}
+
+export async function suspendStudent(input: {
+  profileId: string;
+  adminUserId: string;
+  reason: string;
+  ipAddress: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
+    if (!existing) {
+      throw new NotFoundError("Student profile not found.");
+    }
+    if (existing.approvalStatus !== ApprovalStatus.APPROVED) {
+      throw new BadRequestError("Only approved students can be suspended.");
+    }
+
+    await tx.studentProfile.update({
+      where: { id: existing.id },
+      data: {
+        approvalStatus: ApprovalStatus.SUSPENDED,
+        suspensionReason: input.reason.trim(),
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "STUDENT_SUSPENDED",
+        targetType: "StudentProfile",
+        targetId: existing.id,
+        beforeJson: { approvalStatus: existing.approvalStatus },
+        afterJson: {
+          approvalStatus: ApprovalStatus.SUSPENDED,
+          suspensionReason: input.reason.trim(),
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { approvalStatus: ApprovalStatus.SUSPENDED };
+  });
+}
+
+export async function unsuspendStudent(input: {
+  profileId: string;
+  adminUserId: string;
+  ipAddress: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
+    if (!existing) {
+      throw new NotFoundError("Student profile not found.");
+    }
+    if (existing.approvalStatus !== ApprovalStatus.SUSPENDED) {
+      throw new BadRequestError("Only suspended students can be unsuspended.");
+    }
+
+    await tx.studentProfile.update({
+      where: { id: existing.id },
+      data: {
+        approvalStatus: ApprovalStatus.APPROVED,
+        suspensionReason: null,
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "STUDENT_UNSUSPENDED",
+        targetType: "StudentProfile",
+        targetId: existing.id,
+        beforeJson: { approvalStatus: existing.approvalStatus },
+        afterJson: { approvalStatus: ApprovalStatus.APPROVED },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { approvalStatus: ApprovalStatus.APPROVED };
+  });
+}
+
+export async function editApprovalSubscription(input: {
+  profileId: string;
+  subscriptionId: string;
+  adminUserId: string;
+  adminPassword: string;
+  planType: PlanType;
+  amountPaidPaise: number;
+  paymentMode: PaymentMode;
+  referenceNote?: string;
+  startDate: string;
+  ipAddress: string;
+}) {
+  const adminUser = await userRepository.findById(input.adminUserId);
+  if (!adminUser || !(await verifyPassword(input.adminPassword, adminUser.passwordHash))) {
+    throw new UnauthorizedError("Admin password verification failed.", "REENTRY_FAILED");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const subscription = await tx.subscription.findUnique({
+      where: { id: input.subscriptionId },
+    });
+    if (!subscription || subscription.studentId !== input.profileId) {
+      throw new NotFoundError("Subscription record not found for this student.");
+    }
+    if (subscription.status !== SubscriptionStatus.ACTIVE) {
+      throw new BadRequestError("Only active subscriptions can be edited.");
+    }
+
+    const plan = await planRepository.findByType(input.planType, tx);
+    if (!plan) {
+      throw new BadRequestError("Selected plan not found.");
+    }
+
+    const endDate = calculatePlanEndDate(input.startDate, plan.type, plan.durationDays);
+
+    const updated = await tx.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        planId: plan.id,
+        planType: plan.type,
+        amountPaidPaise: input.amountPaidPaise,
+        paymentMode: input.paymentMode,
+        referenceNote: input.referenceNote?.trim() || null,
+        startDate: input.startDate,
+        endDate,
+        graceDays: plan.graceDays,
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "APPROVAL_EDITED",
+        targetType: "Subscription",
+        targetId: subscription.id,
+        beforeJson: {
+          planType: subscription.planType,
+          amountPaidPaise: subscription.amountPaidPaise,
+          paymentMode: subscription.paymentMode,
+          referenceNote: subscription.referenceNote,
+          startDate: subscription.startDate,
+          endDate: subscription.endDate,
+        },
+        afterJson: {
+          planType: updated.planType,
+          amountPaidPaise: updated.amountPaidPaise,
+          paymentMode: updated.paymentMode,
+          referenceNote: updated.referenceNote,
+          startDate: updated.startDate,
+          endDate: updated.endDate,
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return updated;
+  });
+}
+
+export async function voidApprovalSubscription(input: {
+  profileId: string;
+  subscriptionId: string;
+  adminUserId: string;
+  adminPassword: string;
+  reason: string;
+  newStatus: ApprovalStatus;
+  ipAddress: string;
+}) {
+  const adminUser = await userRepository.findById(input.adminUserId);
+  if (!adminUser || !(await verifyPassword(input.adminPassword, adminUser.passwordHash))) {
+    throw new UnauthorizedError("Admin password verification failed.", "REENTRY_FAILED");
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const subscription = await tx.subscription.findUnique({
+      where: { id: input.subscriptionId },
+    });
+    if (!subscription || subscription.studentId !== input.profileId) {
+      throw new NotFoundError("Subscription record not found for this student.");
+    }
+    if (subscription.status === SubscriptionStatus.VOIDED) {
+      throw new BadRequestError("Subscription is already voided.");
+    }
+
+    await tx.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        status: SubscriptionStatus.VOIDED,
+        voidedById: input.adminUserId,
+        voidedAt: new Date(),
+        voidReason: input.reason.trim(),
+      },
+    });
+
+    await tx.studentProfile.update({
+      where: { id: input.profileId },
+      data: {
+        approvalStatus: input.newStatus,
+        ...(input.newStatus === ApprovalStatus.REJECTED
+          ? { rejectionReason: input.reason.trim() }
+          : { rejectionReason: null }),
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "APPROVAL_VOIDED",
+        targetType: "Subscription",
+        targetId: subscription.id,
+        beforeJson: { status: subscription.status },
+        afterJson: {
+          status: SubscriptionStatus.VOIDED,
+          voidReason: input.reason.trim(),
+          studentApprovalStatus: input.newStatus,
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return { voided: true };
+  });
+}
+
+export async function reapplyRejectedStudent(input: {
+  userId: string;
+  name: string;
+  usn?: string;
+  roomNumber: string;
+  phone?: string;
+  preferredPlanType: PlanType;
+  ipAddress: string;
+}) {
+  return prisma.$transaction(async (tx) => {
+    const profile = await tx.studentProfile.findUnique({
+      where: { userId: input.userId },
+      include: { user: true },
+    });
+    if (!profile) {
+      throw new NotFoundError("Student profile not found.");
+    }
+    if (profile.approvalStatus !== ApprovalStatus.REJECTED) {
+      throw new ForbiddenError("Only rejected applications can re-apply.");
+    }
+
+    const nextUsn = profile.usn ?? input.usn?.trim().toUpperCase() ?? null;
+    if (!nextUsn) {
+      throw new BadRequestError("USN is required to re-apply.");
+    }
+    if (!profile.usn) {
+      const conflict = await tx.studentProfile.findUnique({ where: { usn: nextUsn } });
+      if (conflict && conflict.id !== profile.id) {
+        throw new ConflictError("This USN is already registered to another account.");
+      }
+    }
+
+    await tx.user.update({
+      where: { id: input.userId },
+      data: { name: input.name.trim() },
+    });
+
+    const updatedProfile = await tx.studentProfile.update({
+      where: { id: profile.id },
+      data: {
+        usn: nextUsn,
+        releasedUsn: null,
+        roomNumber: input.roomNumber.trim(),
+        ...(input.phone ? { phoneEncrypted: encryptPhone(input.phone) } : {}),
+        preferredPlanType: input.preferredPlanType,
+        approvalStatus: ApprovalStatus.PENDING,
+        rejectionReason: null,
+        submittedAt: new Date(),
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.userId,
+        actorRole: Role.STUDENT,
+        action: "STUDENT_REAPPLIED",
+        targetType: "StudentProfile",
+        targetId: profile.id,
+        beforeJson: { approvalStatus: profile.approvalStatus },
+        afterJson: {
+          approvalStatus: ApprovalStatus.PENDING,
+          roomNumber: updatedProfile.roomNumber,
+          preferredPlanType: updatedProfile.preferredPlanType,
+        },
+        ipAddress: input.ipAddress,
+      },
+      tx
+    );
+
+    return updatedProfile;
+  });
+}

@@ -37,8 +37,8 @@ export const registerFieldsSchema = z
     confirmEmail: emailSchema,
     password: passwordSchema,
     preferredPlanType: z.nativeEnum(PlanType),
-    consentAccepted: z.literal(true, {
-      errorMap: () => ({ message: "You must accept the personal data consent notice." }),
+    consentAccepted: z.boolean().refine((val) => val === true, {
+      message: "You must accept the personal data consent notice.",
     }),
     turnstileToken: z.string().min(1, "Please complete the Turnstile verification."),
   })

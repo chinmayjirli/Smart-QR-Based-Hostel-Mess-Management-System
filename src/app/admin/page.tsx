@@ -33,10 +33,32 @@ interface PlanRecord {
   feePaise: number;
 }
 
+interface DashboardSummaryDto {
+  todayIst: string;
+  pendingApprovalsCount: number;
+  pendingOver24hCount: number;
+  unreadComplaintsCount: number;
+  todayCounts: Array<{
+    mealType: string;
+    prepCount: number;
+    effectiveServeCount: number;
+  }>;
+  expiringSoon: Array<{
+    studentProfileId: string;
+    name: string;
+    messId: string | null;
+    endDate: string | null;
+    lifecycleState: string;
+    daysUntilEnd: number | null;
+    renewalRequested: boolean;
+  }>;
+}
+
 export default function AdminApprovalQueuePage() {
   const router = useRouter();
   const [students, setStudents] = useState<PendingStudentItem[]>([]);
   const [plans, setPlans] = useState<PlanRecord[]>([]);
+  const [dashboard, setDashboard] = useState<DashboardSummaryDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -55,9 +77,10 @@ export default function AdminApprovalQueuePage() {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const [studentsRes, plansRes] = await Promise.all([
+      const [studentsRes, plansRes, dashRes] = await Promise.all([
         fetch("/api/admin/students?status=PENDING"),
         fetch("/api/admin/plans"),
+        fetch("/api/admin/dashboard"),
       ]);
       if (studentsRes.status === 401 || studentsRes.status === 403) {
         router.push("/admin/login");
@@ -65,8 +88,10 @@ export default function AdminApprovalQueuePage() {
       }
       const studentsJson = (await studentsRes.json()) as { students?: PendingStudentItem[] };
       const plansJson = (await plansRes.json()) as { plans?: PlanRecord[] };
+      const dashJson = (await dashRes.json()) as DashboardSummaryDto;
       setStudents(studentsJson.students ?? []);
       setPlans(plansJson.plans ?? []);
+      if (dashRes.ok) setDashboard(dashJson);
     } catch {
       setError("Failed to load approval queue.");
     } finally {
@@ -142,6 +167,54 @@ export default function AdminApprovalQueuePage() {
   return (
     <AdminShell>
       <div className="space-y-6">
+        {dashboard && (
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Pending Approvals</CardDescription>
+                <CardTitle className="text-2xl flex items-center gap-2">
+                  {dashboard.pendingApprovalsCount}
+                  {dashboard.pendingOver24hCount > 0 && (
+                    <Badge variant="warning">{dashboard.pendingOver24hCount} &gt;24h</Badge>
+                  )}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-muted-foreground">
+                Unread complaints: {dashboard.unreadComplaintsCount}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Today&apos;s Counts ({dashboard.todayIst})</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-1 text-xs">
+                {dashboard.todayCounts.map((c) => (
+                  <div key={c.mealType} className="flex justify-between">
+                    <span>{c.mealType}</span>
+                    <strong>
+                      Prep: {c.prepCount} (Effective: {c.effectiveServeCount})
+                    </strong>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardDescription>Plans Expiring Soon / Grace</CardDescription>
+                <CardTitle className="text-2xl">{dashboard.expiringSoon.length}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-1 text-xs text-muted-foreground">
+                {dashboard.expiringSoon.slice(0, 3).map((e) => (
+                  <p key={e.studentProfileId}>
+                    {e.name} ({e.messId ?? "—"}) &middot; {e.lifecycleState}
+                  </p>
+                ))}
+                {dashboard.expiringSoon.length === 0 && <p>All active plans healthy.</p>}
+              </CardContent>
+            </Card>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Pending Approval Queue</h1>

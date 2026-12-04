@@ -26,6 +26,8 @@ export function AdminShell({
         { href: "/admin", label: "Approvals" },
         { href: "/admin/scanner", label: "Scan QR" },
         { href: "/admin/counts", label: "Counts" },
+        { href: "/admin/reports", label: "Reports" },
+        { href: "/admin/ai-helper", label: "AI Helper" },
         { href: "/admin/menu", label: "Menu" },
         { href: "/admin/students", label: "Students" },
         { href: "/admin/refunds", label: "Refunds" },

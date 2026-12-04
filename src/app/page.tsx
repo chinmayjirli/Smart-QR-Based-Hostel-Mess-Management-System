@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AppShell } from "@/components/layout/app-shell";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatIstDateTime } from "@/lib/time/ist";
 
 export const dynamic = "force-dynamic";
@@ -47,38 +47,52 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className="grid gap-4 sm:grid-cols-3">
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">1. Register &amp; Verify</CardTitle>
-              <CardDescription>Email OTP + Photo Upload</CardDescription>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              Submit your USN, room number, personal email, and photo. Verified via 6-digit email
-              OTP.
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">2. Offline Payment &amp; Approval</CardTitle>
-              <CardDescription>MESS ID Issued on Approval</CardDescription>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              Admin verifies Cash/UPI payment offline, assigns your plan, and activates your unique
-              MESS ID.
-            </CardContent>
-          </Card>
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">3. Cancel &amp; Rotating QR</CardTitle>
-              <CardDescription>IST Cut-off Enforced</CardDescription>
-            </CardHeader>
-            <CardContent className="text-sm text-muted-foreground">
-              Cancel meals strictly before the 4-hour IST cut-off or scan your rotating 30s QR pass
-              at serving time.
-            </CardContent>
-          </Card>
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Mess Rules &amp; Regulations</CardTitle>
+            <CardDescription>
+              All meal timings, cancellations, and plan validity follow IST (Asia/Kolkata).
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="list-disc space-y-2.5 pl-5 text-sm text-muted-foreground">
+              <li>
+                <strong className="text-foreground">Single Verified Account:</strong> Each student
+                may register once using their own valid college USN, personal email (OTP verified),
+                and clear front-facing photo.
+              </li>
+              <li>
+                <strong className="text-foreground">Offline Payment &amp; MESS ID:</strong> Dining
+                access activates only after an admin verifies Cash/UPI payment offline and issues
+                your unique <span className="font-medium text-foreground">MESS ID</span>.
+              </li>
+              <li>
+                <strong className="text-foreground">Strict 4-Hour Cancellation Cut-Off:</strong>{" "}
+                Meals must be cancelled strictly before the 4-hour IST cut-off to earn refund credit
+                (capped at plan fee paid). Missed meals without cancellation receive no refund.
+              </li>
+              <li>
+                <strong className="text-foreground">Live Rotating One-Time QR Only:</strong> Present
+                your live 30-second rotating QR at serving time. Screenshots and shared passes are
+                rejected automatically, and misuse can result in account suspension.
+              </li>
+              <li>
+                <strong className="text-foreground">Guests &amp; Plan Grace Period:</strong> Up to 3
+                guests per host per meal may be pre-booked at least 2 hours before serving; a 5-day
+                grace period applies after plan end date before dining access closes.
+              </li>
+            </ul>
+          </CardContent>
+        </Card>
+
+        <div className="flex justify-center pt-1">
+          <Link
+            href="/admin"
+            className="inline-flex h-10 items-center justify-center rounded-md bg-secondary px-6 text-sm font-medium text-secondary-foreground shadow-sm hover:bg-secondary/80"
+          >
+            Admin
+          </Link>
+        </div>
       </div>
     </AppShell>
   );

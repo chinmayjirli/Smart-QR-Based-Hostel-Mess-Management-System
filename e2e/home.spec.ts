@@ -18,7 +18,9 @@ test("home, offline menu, and 404 render cleanly on mobile and laptop with zero 
   await page.goto("/", { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: /College Hostel Mess Portal/i })).toBeVisible();
   await expect(page.getByRole("link", { name: /New Student Registration/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /Admin/i })).toHaveCount(0);
+  await expect(page.getByText(/1\. Register & Verify/i)).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /Mess Rules & Regulations/i })).toBeVisible();
+  await expect(page.getByRole("link", { name: /^Admin$/i })).toHaveAttribute("href", "/admin");
   await expect(page.getByText(/IST Server Time:/i)).toBeVisible();
 
   // Phone viewport (375x812) - verify no horizontal overflow and hamburger menu works

@@ -24,10 +24,15 @@ export function AdminShell({
       userLabel={adminName}
       navLinks={[
         { href: "/admin", label: "Approvals" },
+        { href: "/admin/scanner", label: "Scan QR" },
+        { href: "/admin/counts", label: "Counts" },
+        { href: "/admin/menu", label: "Menu" },
         { href: "/admin/students", label: "Students" },
+        { href: "/admin/refunds", label: "Refunds" },
+        { href: "/admin/complaints", label: "Complaints" },
         { href: "/admin/settings", label: "Settings" },
         { href: "/admin/admins", label: "Admins" },
-        { href: "/admin/audit-log", label: "Audit Log" },
+        { href: "/admin/audit-log", label: "Audit" },
       ]}
       onLogout={handleLogout}
     >

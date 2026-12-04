@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, PlanType, SubscriptionStatus } from "@prisma/client";
-import { AppShell } from "@/components/layout/app-shell";
+import { StudentShell } from "@/components/layout/student-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,7 +27,18 @@ interface StudentPortalPayload {
   rejectionReason: string | null;
   suspensionReason: string | null;
   submittedAt: string;
+  renewalRequestedAt: string | null;
   photoThumbUrl: string;
+  refundBalancePaise: number;
+  feePaidCapPaise: number;
+  unreadNotifications: number;
+  lifecycle: {
+    state: "NONE" | "ACTIVE" | "GRACE" | "EXPIRED";
+    daysUntilEnd: number | null;
+    graceEndDate: string | null;
+    canViewAndEat: boolean;
+    canCancel: boolean;
+  };
   subscriptions: Array<{
     id: string;
     planType: PlanType;
@@ -50,7 +62,7 @@ export default function StudentDashboardPage() {
   const [reapplyUsn, setReapplyUsn] = useState("");
   const [reapplyRoom, setReapplyRoom] = useState("");
   const [reapplyPlan, setReapplyPlan] = useState<PlanType>(PlanType.MONTHLY);
-  const [reapplyMessage, setReapplyMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const loadProfile = useCallback(async () => {
     setLoading(true);
@@ -81,15 +93,10 @@ export default function StudentDashboardPage() {
     void loadProfile();
   }, [loadProfile]);
 
-  const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/login");
-  };
-
   const handleReapply = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setReapplyMessage(null);
+    setStatusMessage(null);
     const res = await fetch("/api/student/reapply", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -105,16 +112,28 @@ export default function StudentDashboardPage() {
       setError(json.error?.message ?? "Re-application failed.");
       return;
     }
-    setReapplyMessage(json.message ?? "Re-submitted.");
+    setStatusMessage(json.message ?? "Re-submitted.");
+    await loadProfile();
+  };
+
+  const handleRequestRenewal = async () => {
+    setError(null);
+    const res = await fetch("/api/student/renewal-request", { method: "POST" });
+    if (!res.ok) {
+      setError("Could not submit renewal request.");
+      return;
+    }
+    setStatusMessage("Renewal request sent to admin. Complete offline payment at the mess office.");
     await loadProfile();
   };
 
   const activeSub = data?.subscriptions.find((s) => s.status === SubscriptionStatus.ACTIVE);
+  const isApproved = data?.approvalStatus === ApprovalStatus.APPROVED;
 
   return (
-    <AppShell
+    <StudentShell
+      approved={isApproved}
       userLabel={data ? `${data.name}${data.messId ? ` (${data.messId})` : ""}` : undefined}
-      onLogout={handleLogout}
     >
       {loading ? (
         <Card>
@@ -127,7 +146,7 @@ export default function StudentDashboardPage() {
       ) : data ? (
         <div className="space-y-6">
           {error && <Alert variant="destructive">{error}</Alert>}
-          {reapplyMessage && <Alert variant="success">{reapplyMessage}</Alert>}
+          {statusMessage && <Alert variant="success">{statusMessage}</Alert>}
 
           {data.approvalStatus === ApprovalStatus.PENDING && (
             <Card>
@@ -221,73 +240,139 @@ export default function StudentDashboardPage() {
           )}
 
           {data.approvalStatus === ApprovalStatus.SUSPENDED && (
-            <Alert variant="destructive">
-              <strong>Account Suspended:</strong>{" "}
-              {data.suspensionReason ?? "Contact the mess administrator."}
-            </Alert>
-          )}
-
-          {data.approvalStatus === ApprovalStatus.APPROVED && (
-            <div className="grid gap-6 md:grid-cols-3">
-              <Card className="md:col-span-2">
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <CardTitle className="text-xl">{data.name}</CardTitle>
-                      <CardDescription>
-                        MESS ID: <strong>{data.messId}</strong> &middot; USN: {data.usn} &middot;
-                        Room {data.roomNumber}
-                      </CardDescription>
-                    </div>
-                    <Badge variant="success">Approved</Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="space-y-3 text-sm">
-                  {activeSub ? (
-                    <div className="rounded-lg border bg-muted/30 p-4 space-y-1.5">
-                      <p>
-                        <strong>Active Plan:</strong> {activeSub.planType} ({activeSub.paymentMode})
-                      </p>
-                      <p>
-                        <strong>Amount Paid:</strong> {formatInr(activeSub.amountPaidPaise)}
-                      </p>
-                      <p>
-                        <strong>Validity (IST):</strong> {activeSub.startDate} to{" "}
-                        {activeSub.endDate} (+{activeSub.graceDays} grace days)
-                      </p>
-                      {activeSub.referenceNote && (
-                        <p className="text-muted-foreground">
-                          Receipt Ref: {activeSub.referenceNote}
-                        </p>
-                      )}
-                    </div>
-                  ) : (
-                    <Alert variant="warning">No active subscription found.</Alert>
-                  )}
-                  <p className="text-xs text-muted-foreground">
-                    Daily menus, meal cancellations, and rotating QR passes will be enabled in Phase
-                    2.
-                  </p>
-                </CardContent>
-              </Card>
-
+            <div className="space-y-4">
+              <Alert variant="destructive">
+                <strong>Account Suspended:</strong>{" "}
+                {data.suspensionReason ?? "Contact the mess administrator."}
+              </Alert>
               <Card>
                 <CardHeader>
-                  <CardTitle className="text-base">Verified Photo</CardTitle>
+                  <CardTitle className="text-base">Accumulated Refund Credit</CardTitle>
                 </CardHeader>
-                <CardContent className="flex justify-center">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={data.photoThumbUrl}
-                    alt={`${data.name} verified profile photo`}
-                    className="h-36 w-36 rounded-xl border object-cover"
-                  />
+                <CardContent className="text-sm">
+                  Your earned cancellation refund credit of{" "}
+                  <strong>{formatInr(data.refundBalancePaise)}</strong> is preserved pending admin
+                  settlement.
                 </CardContent>
               </Card>
             </div>
           )}
+
+          {data.approvalStatus === ApprovalStatus.APPROVED && (
+            <>
+              <div className="grid gap-6 md:grid-cols-3">
+                <Card className="md:col-span-2">
+                  <CardHeader>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-xl">{data.name}</CardTitle>
+                        <CardDescription>
+                          MESS ID: <strong>{data.messId}</strong> &middot; USN: {data.usn} &middot;
+                          Room {data.roomNumber}
+                        </CardDescription>
+                      </div>
+                      <Badge
+                        variant={
+                          data.lifecycle.state === "ACTIVE"
+                            ? "success"
+                            : data.lifecycle.state === "GRACE"
+                              ? "warning"
+                              : "destructive"
+                        }
+                      >
+                        Plan: {data.lifecycle.state}
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4 text-sm">
+                    {activeSub ? (
+                      <div className="rounded-lg border bg-muted/30 p-4 space-y-1.5">
+                        <p>
+                          <strong>Plan:</strong> {activeSub.planType} ({activeSub.paymentMode})
+                        </p>
+                        <p>
+                          <strong>Fee Paid:</strong> {formatInr(activeSub.amountPaidPaise)}
+                        </p>
+                        <p>
+                          <strong>Validity (IST):</strong> {activeSub.startDate} to{" "}
+                          {activeSub.endDate} (Grace until {data.lifecycle.graceEndDate})
+                        </p>
+                      </div>
+                    ) : (
+                      <Alert variant="warning">No active subscription found.</Alert>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-4">
+                      <div>
+                        <p className="text-xs uppercase tracking-wide text-muted-foreground">
+                          Refund Credit Balance (End-of-Term)
+                        </p>
+                        <p className="text-xl font-bold text-emerald-800">
+                          {formatInr(data.refundBalancePaise)}
+                        </p>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Capped at {formatInr(data.feePaidCapPaise)} paid
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href="/qr"
+                        className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+                      >
+                        Open Meal QR Pass
+                      </Link>
+                      <Link
+                        href="/meals"
+                        className="inline-flex h-9 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent"
+                      >
+                        Menu &amp; Cancellations
+                      </Link>
+                      <Link
+                        href="/guests"
+                        className="inline-flex h-9 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent"
+                      >
+                        Book Guests
+                      </Link>
+                      {(data.lifecycle.state === "GRACE" ||
+                        data.lifecycle.state === "EXPIRED" ||
+                        (data.lifecycle.daysUntilEnd !== null &&
+                          data.lifecycle.daysUntilEnd <= 5)) && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={handleRequestRenewal}
+                          disabled={Boolean(data.renewalRequestedAt)}
+                        >
+                          {data.renewalRequestedAt ? "Renewal Requested" : "Request Renewal"}
+                        </Button>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Counter Photo &amp; Alerts</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col items-center gap-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={data.photoThumbUrl}
+                      alt={`${data.name} verified profile photo`}
+                      className="h-36 w-36 rounded-xl border object-cover"
+                    />
+                    <Link href="/notifications" className="text-xs text-primary hover:underline">
+                      {data.unreadNotifications} unread notification(s)
+                    </Link>
+                  </CardContent>
+                </Card>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
-    </AppShell>
+    </StudentShell>
   );
 }

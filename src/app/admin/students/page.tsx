@@ -113,6 +113,47 @@ export default function AdminStudentsPage() {
     await loadStudents();
   };
 
+  const handleRenewPlan = async (s: StudentRow) => {
+    const amount = window.prompt("Enter renewal fee paid (₹):", "3000.00");
+    if (!amount) return;
+    const planType = (
+      window.prompt(
+        "Plan type (MONTHLY, SEMESTER, YEAR):",
+        s.activeSubscription?.planType ?? "MONTHLY"
+      ) ?? "MONTHLY"
+    )
+      .trim()
+      .toUpperCase() as PlanType;
+    const paymentMode = (window.prompt("Payment mode (UPI or CASH):", "UPI") ?? "UPI")
+      .trim()
+      .toUpperCase() as PaymentMode;
+    setError(null);
+    const res = await fetch(`/api/admin/students/${s.id}/renew`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ planType, amountPaidRupees: amount, paymentMode }),
+    });
+    const json = (await res.json()) as { error?: { message: string } };
+    if (!res.ok) return setError(json.error?.message ?? "Renewal failed.");
+    setMessage("Plan renewed / extended.");
+    await loadStudents();
+  };
+
+  const handleMidPlanLeave = async (id: string) => {
+    const ref = window.prompt("Enter refund reference note for mid-plan leave:");
+    if (!ref || ref.trim().length < 2) return;
+    setError(null);
+    const res = await fetch(`/api/admin/students/${id}/mid-plan-leave`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ referenceNote: ref }),
+    });
+    const json = (await res.json()) as { error?: { message: string } };
+    if (!res.ok) return setError(json.error?.message ?? "Mid-plan leave failed.");
+    setMessage("Student account closed with mid-plan leave refund.");
+    await loadStudents();
+  };
+
   const handleEmailChange = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!emailModalStudentId) return;
@@ -263,9 +304,21 @@ export default function AdminStudentsPage() {
                       {s.approvalStatus}
                     </Badge>
                     {s.approvalStatus === ApprovalStatus.APPROVED && (
-                      <Button size="sm" variant="outline" onClick={() => handleSuspend(s.id)}>
-                        Suspend
-                      </Button>
+                      <>
+                        <Button size="sm" variant="outline" onClick={() => handleRenewPlan(s)}>
+                          Renew Plan
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleMidPlanLeave(s.id)}
+                        >
+                          Mid-Plan Leave
+                        </Button>
+                        <Button size="sm" variant="outline" onClick={() => handleSuspend(s.id)}>
+                          Suspend
+                        </Button>
+                      </>
                     )}
                     {s.approvalStatus === ApprovalStatus.SUSPENDED && (
                       <Button size="sm" variant="outline" onClick={() => handleUnsuspend(s.id)}>

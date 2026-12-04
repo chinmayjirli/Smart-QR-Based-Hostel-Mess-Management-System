@@ -1,0 +1,104 @@
+import { MealType, PaymentMode, PlanType } from "@prisma/client";
+import { z } from "zod";
+import { istDateStringSchema, rupeeAmountSchema } from "@/lib/validation/admin";
+
+export const cancelMealsSchema = z.object({
+  dates: z.array(istDateStringSchema).min(1).max(31),
+  meals: z.array(z.nativeEnum(MealType)).min(1).max(3),
+});
+
+export const uncancelMealSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+});
+
+export const qrPassRequestSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+});
+
+export const prebookGuestsSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  guestCount: z.number().int().min(1).max(10),
+  paymentMode: z.nativeEnum(PaymentMode),
+});
+
+export const walkInGuestSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  guestCount: z.number().int().min(1).max(20),
+  paymentMode: z.nativeEnum(PaymentMode),
+  hostMessId: z.string().trim().max(24).optional(),
+});
+
+export const dailyMenuSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  dishes: z.array(z.string().trim().min(1).max(80)).min(1).max(30),
+});
+
+export const templateMenuSchema = z.object({
+  dayOfWeek: z.number().int().min(0).max(6),
+  mealType: z.nativeEnum(MealType),
+  dishes: z.array(z.string().trim().min(1).max(80)).min(1).max(30),
+});
+
+export const cycleMenuSchema = z.object({
+  cycleLength: z.number().int().min(2).max(30),
+  anchorDate: istDateStringSchema,
+  entries: z.array(
+    z.object({
+      dayIndex: z.number().int().min(0).max(29),
+      mealType: z.nativeEnum(MealType),
+      dishes: z.array(z.string().trim().min(1).max(80)).max(30),
+    })
+  ),
+});
+
+export const closeMealSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  reason: z.string().trim().min(3).max(300),
+});
+
+export const adminMealToggleSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  action: z.enum(["CANCEL", "ADD"]),
+  reason: z.string().trim().min(3).max(300),
+});
+
+export const renewSubscriptionSchema = z.object({
+  planType: z.nativeEnum(PlanType),
+  amountPaidRupees: rupeeAmountSchema,
+  paymentMode: z.nativeEnum(PaymentMode),
+  referenceNote: z.string().trim().max(200).optional(),
+});
+
+export const scanQrSchema = z.object({
+  token: z.string().trim().min(5).max(200),
+});
+
+export const manualScannerSchema = z.object({
+  messId: z.string().trim().min(4).max(24),
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  action: z.enum(["LOOKUP", "MANUAL_SERVE", "LATE_OVERRIDE"]),
+  reason: z.string().trim().max(300).optional(),
+});
+
+export const markRefundPaidSchema = z.object({
+  termId: z.string().min(1),
+  studentProfileId: z.string().min(1),
+  referenceNote: z.string().trim().min(2).max(200),
+});
+
+export const midPlanLeaveSchema = z.object({
+  referenceNote: z.string().trim().min(2).max(200),
+});
+
+export const complaintSchema = z.object({
+  subject: z.string().trim().min(3).max(120),
+  message: z.string().trim().min(5).max(2000),
+});

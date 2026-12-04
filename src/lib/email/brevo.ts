@@ -1,0 +1,54 @@
+export interface SendEmailInput {
+  toEmail: string;
+  toName?: string;
+  subject: string;
+  htmlContent: string;
+  textContent: string;
+}
+
+export interface SendEmailResult {
+  delivered: boolean;
+  provider: "brevo" | "dev-noop";
+}
+
+export interface EmailProvider {
+  sendEmail(input: SendEmailInput): Promise<SendEmailResult>;
+}
+
+export const brevoEmailProvider: EmailProvider = {
+  async sendEmail(input: SendEmailInput): Promise<SendEmailResult> {
+    const apiKey = process.env.BREVO_API_KEY;
+    const senderEmail = process.env.BREVO_SENDER_EMAIL ?? "noreply@example.edu";
+    const senderName = process.env.BREVO_SENDER_NAME ?? "Hostel Mess Portal";
+
+    if (!apiKey || apiKey.startsWith("replace-with-")) {
+      if (process.env.NODE_ENV === "production") {
+        throw new Error("BREVO_API_KEY is not configured in production.");
+      }
+      return { delivered: false, provider: "dev-noop" };
+    }
+
+    const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify({
+        sender: { email: senderEmail, name: senderName },
+        to: [{ email: input.toEmail, name: input.toName ?? input.toEmail }],
+        subject: input.subject,
+        htmlContent: input.htmlContent,
+        textContent: input.textContent,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "Unknown Brevo error");
+      throw new Error(`Brevo email delivery failed (${response.status}): ${errorText}`);
+    }
+
+    return { delivered: true, provider: "brevo" };
+  },
+};

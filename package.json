@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "test:e2e:full": "tsx scripts/run-e2e-full.ts",
     "test:load": "tsx scripts/load-test.ts",
+    "smoke-test": "tsx scripts/smoke-test.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",

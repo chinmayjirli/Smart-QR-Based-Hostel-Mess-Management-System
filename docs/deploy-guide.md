@@ -44,7 +44,19 @@ ADMIN_SEED_NAME="Mess Admin" ADMIN_SEED_EMAIL="admin@college.edu" ADMIN_SEED_PAS
 
 > Verify `/api/health` returns `{"ok":true,"database":"connected"}` and that `0002_rls_and_immutability` RLS policies and `audit_log` trigger are active.
 
-## 5. Backups & External Uptime Pinger
+## 5. Run Startup Check & Deployed Smoke Test
+
+On server boot, `src/instrumentation.ts` runs `validateStartupEnv()`, failing fast with an explicit variable list if `DATABASE_URL` (pooled port `6543` / `?pgbouncer=true`), `DIRECT_URL`, `SESSION_SECRET`, `PHONE_ENCRYPTION_KEY`, `SUPABASE_*`, `BREVO_*`, `TURNSTILE_*`, or `CRON_SECRET` are missing, or if `DEMO_MODE="true"` is left set in Vercel production.
+
+After deploying to Vercel, run the deployed smoke-test script from your workstation:
+
+```bash
+npm run smoke-test -- https://<your-app>.vercel.app
+```
+
+It verifies `/api/health` (`ok: true`, `database: connected`), `/`, `/register`, `/admin/login`, unauthenticated `401` lock on `/api/admin/students`, and all required security headers (`Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Strict-Transport-Security`, `Permissions-Policy`, and no `X-Powered-By`).
+
+## 6. Backups & External Uptime Pinger
 
 1. Add GitHub Repository Secrets (`PROD_DIRECT_URL`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_SERVICE_ROLE_KEY`, `PROD_SUPABASE_BUCKET`, `BACKUP_ENCRYPTION_PASSPHRASE`) to enable `.github/workflows/backup.yml`.
 2. Configure a free uptime pinger (e.g., UptimeRobot or BetterStack) to send a `GET` request to `https://<your-app>.vercel.app/api/health` every 5 minutes and alert via email on downtime.

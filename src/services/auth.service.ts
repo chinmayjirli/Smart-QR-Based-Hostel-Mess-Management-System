@@ -104,7 +104,7 @@ export async function registerStudent(
     ipAddress: input.ipAddress,
   });
 
-  await issueOtp({
+  const otpRes = await issueOtp({
     email: normalizedEmail,
     purpose: OtpPurpose.REGISTRATION,
     recipientName: user.name,
@@ -114,7 +114,10 @@ export async function registerStudent(
     userId: user.id,
     profileId: profile.id,
     email: user.email,
-    message: "Registration submitted. Enter the 6-digit OTP sent to your email.",
+    ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
+    message: otpRes.demoOtpCode
+      ? `Registration submitted. Demo Mode (Brevo API key not configured): your OTP is ${otpRes.demoOtpCode}.`
+      : "Registration submitted. Enter the 6-digit OTP sent to your email.",
   };
 }
 
@@ -217,7 +220,7 @@ export async function loginWithPassword(input: {
   }
 
   const otpPurpose = user.emailVerifiedAt ? OtpPurpose.LOGIN : OtpPurpose.REGISTRATION;
-  await issueOtp({
+  const otpRes = await issueOtp({
     email: user.email,
     purpose: otpPurpose,
     recipientName: user.name,
@@ -235,7 +238,10 @@ export async function loginWithPassword(input: {
     requiresOtp: true as const,
     challengeToken,
     role: user.role,
-    message: "Enter the 6-digit OTP sent to your email to complete login.",
+    ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
+    message: otpRes.demoOtpCode
+      ? `Demo Mode (Brevo API key not configured): your login OTP is ${otpRes.demoOtpCode}.`
+      : "Enter the 6-digit OTP sent to your email to complete login.",
   };
 }
 
@@ -333,29 +339,43 @@ export async function resendOtpChallenge(input: {
       );
     }
     const user = await userRepository.findById(challenge.userId);
+    let demoOtpCode: string | undefined;
     if (user && user.isActive) {
-      await issueOtp({
+      const otpRes = await issueOtp({
         email: user.email,
         purpose: user.emailVerifiedAt ? OtpPurpose.LOGIN : OtpPurpose.REGISTRATION,
         recipientName: user.name,
       });
+      demoOtpCode = otpRes.demoOtpCode;
     }
-    return { message: "If eligible, a new verification code has been sent." };
+    return {
+      ...(demoOtpCode ? { demoOtpCode } : {}),
+      message: demoOtpCode
+        ? `Demo Mode (Brevo API key not configured): your new OTP is ${demoOtpCode}.`
+        : "If eligible, a new verification code has been sent.",
+    };
   }
 
   const normalizedEmail = input.email.trim().toLowerCase();
   const user = await userRepository.findByEmail(normalizedEmail);
+  let demoOtpCode: string | undefined;
   if (user && user.isActive) {
     const purpose =
       input.purpose === "REGISTRATION" ? OtpPurpose.REGISTRATION : OtpPurpose.PASSWORD_RESET;
-    await issueOtp({
+    const otpRes = await issueOtp({
       email: user.email,
       purpose,
       recipientName: user.name,
     });
+    demoOtpCode = otpRes.demoOtpCode;
   }
 
-  return { message: "If an account exists for that email, a new verification code has been sent." };
+  return {
+    ...(demoOtpCode ? { demoOtpCode } : {}),
+    message: demoOtpCode
+      ? `Demo Mode (Brevo API key not configured): your new OTP is ${demoOtpCode}.`
+      : "If an account exists for that email, a new verification code has been sent.",
+  };
 }
 
 export async function requestPasswordReset(
@@ -371,16 +391,21 @@ export async function requestPasswordReset(
 
   const normalizedEmail = input.email.trim().toLowerCase();
   const user = await userRepository.findByEmail(normalizedEmail);
+  let demoOtpCode: string | undefined;
   if (user && user.isActive) {
-    await issueOtp({
+    const otpRes = await issueOtp({
       email: user.email,
       purpose: OtpPurpose.PASSWORD_RESET,
       recipientName: user.name,
     });
+    demoOtpCode = otpRes.demoOtpCode;
   }
 
   return {
-    message: "If an account exists for that email, a 6-digit password reset code has been sent.",
+    ...(demoOtpCode ? { demoOtpCode } : {}),
+    message: demoOtpCode
+      ? `Demo Mode (Brevo API key not configured): your reset OTP is ${demoOtpCode}.`
+      : "If an account exists for that email, a 6-digit password reset code has been sent.",
   };
 }
 

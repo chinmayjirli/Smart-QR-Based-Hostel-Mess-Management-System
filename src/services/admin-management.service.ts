@@ -24,12 +24,17 @@ export async function listAdmins() {
 
 export async function requestAddAdminOtp(adminUserId: string, adminPassword: string) {
   const admin = await verifyAdminReentry(adminUserId, adminPassword);
-  await issueOtp({
+  const otpRes = await issueOtp({
     email: admin.email,
     purpose: OtpPurpose.ADD_ADMIN,
     recipientName: admin.name,
   });
-  return { message: `Verification OTP sent to ${admin.email}` };
+  return {
+    ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
+    message: otpRes.demoOtpCode
+      ? `Demo Mode (Brevo API key not configured): your OTP is ${otpRes.demoOtpCode}.`
+      : `Verification OTP sent to ${admin.email}`,
+  };
 }
 
 export async function addAdminAccount(input: {

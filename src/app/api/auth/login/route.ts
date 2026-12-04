@@ -32,6 +32,7 @@ export async function POST(req: NextRequest) {
       requiresOtp: true,
       challengeToken: result.challengeToken,
       role: result.role,
+      ...(result.demoOtpCode ? { demoOtpCode: result.demoOtpCode } : {}),
       message: result.message,
     });
   } catch (err) {

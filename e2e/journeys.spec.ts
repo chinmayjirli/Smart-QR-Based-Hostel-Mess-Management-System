@@ -65,6 +65,9 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await studentPage.getByRole("button", { name: /Register & Send Email OTP/i }).click();
 
   await expect(studentPage.getByLabel(/6-Digit Email OTP/i)).toBeVisible({ timeout: 15000 });
+  await expect(
+    studentPage.getByText(/Demo Mode \(Brevo API key not configured\): your OTP is \d{6}/i)
+  ).toBeVisible();
   const regOtp = await readLatestOtpForEmail(captureFile!, studentEmail);
   await studentPage.getByLabel(/6-Digit Email OTP/i).fill(regOtp);
   await studentPage.getByRole("button", { name: /Verify Email & Continue/i }).click();
@@ -79,6 +82,9 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await adminPage.getByRole("button", { name: /Send Login OTP/i }).click();
 
   await expect(adminPage.getByLabel(/6-Digit Admin OTP/i)).toBeVisible({ timeout: 15000 });
+  await expect(
+    adminPage.getByText(/Demo Mode \(Brevo API key not configured\): your login OTP is \d{6}/i)
+  ).toBeVisible();
   const adminOtp = await readLatestOtpForEmail(captureFile!, adminEmail);
   await adminPage.getByLabel(/6-Digit Admin OTP/i).fill(adminOtp);
   await adminPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();

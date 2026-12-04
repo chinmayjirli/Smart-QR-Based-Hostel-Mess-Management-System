@@ -27,6 +27,9 @@ export const brevoEmailProvider: EmailProvider = {
       if (process.env.NODE_ENV === "production") {
         throw new Error("BREVO_API_KEY is not configured in production.");
       }
+      console.info(
+        `[DEV EMAIL - NO BREVO_API_KEY] To: ${input.toEmail} | Subject: ${input.subject} | ${input.textContent}`
+      );
       const capturePath = process.env.E2E_OTP_CAPTURE_FILE;
       if (capturePath) {
         await fs.appendFile(

@@ -1,5 +1,6 @@
 import { OtpPurpose } from "@prisma/client";
 import { brevoEmailProvider, type EmailProvider } from "@/lib/email/brevo";
+import { isDemoMode } from "@/lib/env";
 import { BadRequestError, TooManyRequestsError } from "@/lib/errors";
 import { generateNumericOtp, sha256Hex, timingSafeEqualStr } from "@/lib/security/crypto";
 import { otpRepository } from "@/repositories/otp.repository";
@@ -38,7 +39,12 @@ export function hashOtpCode(email: string, purpose: OtpPurpose, code: string): s
 export async function issueOtp(
   input: { email: string; purpose: OtpPurpose; recipientName?: string; now?: Date },
   deps: { otpRepo?: OtpRepoLike; emailProvider?: EmailProvider } = {}
-): Promise<{ expiresAt: Date; devCode?: string }> {
+): Promise<{
+  expiresAt: Date;
+  deliveryProvider: "brevo" | "dev-noop";
+  devCode?: string;
+  demoOtpCode?: string;
+}> {
   const otpRepo = deps.otpRepo ?? otpRepository;
   const emailProvider = deps.emailProvider ?? brevoEmailProvider;
   const now = input.now ?? new Date();
@@ -82,7 +88,7 @@ export async function issueOtp(
   });
 
   const subject = purposeSubject(input.purpose);
-  await emailProvider.sendEmail({
+  const sendResult = await emailProvider.sendEmail({
     toEmail: normalizedEmail,
     toName: input.recipientName,
     subject,
@@ -92,7 +98,9 @@ export async function issueOtp(
 
   return {
     expiresAt,
+    deliveryProvider: sendResult.provider,
     ...(process.env.NODE_ENV === "test" ? { devCode: code } : {}),
+    ...(isDemoMode() && sendResult.provider === "dev-noop" ? { demoOtpCode: code } : {}),
   };
 }
 

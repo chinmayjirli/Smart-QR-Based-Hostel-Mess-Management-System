@@ -180,4 +180,52 @@ describe("otp.service", () => {
       )
     ).rejects.toThrow(/expired/i);
   });
+
+  it("surfaces demoOtpCode ONLY in non-production DEMO_MODE when Brevo falls back to dev-noop", async () => {
+    const otpRepo = createInMemoryOtpRepo();
+    const prevNode = process.env.NODE_ENV;
+    const prevDemo = process.env.DEMO_MODE;
+    try {
+      (process.env as Record<string, string | undefined>).NODE_ENV = "development";
+      process.env.DEMO_MODE = "true";
+
+      const devNoopRes = await issueOtp(
+        { email: "demo-noop@example.edu", purpose: OtpPurpose.REGISTRATION },
+        {
+          otpRepo,
+          emailProvider: {
+            sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "dev-noop" }),
+          },
+        }
+      );
+      expect(devNoopRes.demoOtpCode).toMatch(/^\d{6}$/);
+
+      const brevoRes = await issueOtp(
+        { email: "demo-brevo@example.edu", purpose: OtpPurpose.REGISTRATION },
+        {
+          otpRepo,
+          emailProvider: {
+            sendEmail: vi.fn().mockResolvedValue({ delivered: true, provider: "brevo" }),
+          },
+        }
+      );
+      expect(brevoRes.demoOtpCode).toBeUndefined();
+
+      (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+      const prodRes = await issueOtp(
+        { email: "prod@example.edu", purpose: OtpPurpose.REGISTRATION },
+        {
+          otpRepo,
+          emailProvider: {
+            sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "dev-noop" }),
+          },
+        }
+      );
+      expect(prodRes.demoOtpCode).toBeUndefined();
+      expect(prodRes.devCode).toBeUndefined();
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNode;
+      process.env.DEMO_MODE = prevDemo;
+    }
+  });
 });

@@ -1,71 +1,97 @@
 # Hostel / College Mess Management Web App
 
-A responsive, installable Progressive Web App (PWA) for managing a single college/hostel mess — built with Next.js (App Router, strict TypeScript), Tailwind CSS, Prisma, and Supabase PostgreSQL.
+A responsive, installable Progressive Web App (PWA) for managing a single college/hostel mess — built with **Next.js (App Router, strict TypeScript)**, **Tailwind CSS**, **Prisma**, and **Supabase PostgreSQL**.
 
-## Stack
+Designed for **1,000–2,000 students** and preloaded with a **15-student, 30-day realistic demo dataset**, while running strictly on free-tier infrastructure (**Vercel Hobby + Supabase + Brevo + Cloudflare Turnstile + Gemini Free Tier**).
 
-- **Framework**: Next.js (App Router, TypeScript strict) on Vercel Hobby
-- **UI**: Tailwind CSS + shadcn/ui-style components + React Hook Form + Zod
-- **Database**: Supabase PostgreSQL via Prisma (`DATABASE_URL` pooler + `DIRECT_URL` direct)
-- **Storage**: Supabase Private Storage (signed URLs, EXIF stripped via `sharp`)
-- **Email OTP & Notifications**: Brevo Transactional Email API
-- **Bot Protection**: Cloudflare Turnstile
-- **AI Helper (Phase 3)**: Google Gemini Free Tier
-- **Charts (Phase 3)**: Recharts
-- **Testing**: Vitest + React Testing Library + Playwright
+---
 
-## Setup: Dev and Prod Supabase Projects
+## Key Features
 
-Use **two separate Supabase projects**: one for `dev` (local/preview) and one for `prod` (production).
+### Student Portal
 
-### 1. Create Supabase Projects
+- **OTP Registration & Secure Login**: Email verification OTP (Brevo), password strength + `bcryptjs`, Cloudflare Turnstile bot protection, 30-day HttpOnly trusted browser cookies, encrypted phone numbers (AES-256-GCM), EXIF-stripped WebP photo upload.
+- **Veg Menus & Meal Cancellations**: 7-day responsive veg menu (daily overrides + weekly template + multi-day cycle), strict IST cut-off cancellations, automatic capped refund credits in integer paise, one-click un-cancel before cut-off, emergency 60-minute window on admin menu edits.
+- **Rotating Anti-Screenshot QR Pass (`/qr`)**: One-time QR pass per meal rotating every **30 seconds** (`HMAC-SHA256`, +5s/-3s boundary tolerance), synced to server time. Includes `DEMO_MODE=true` support to preview live passes prior to cut-off during presentations.
+- **Guest Meals, Ratings, Complaints & Offline Menu**: Pre-book guest QR passes (before 2h guest cut-off), rate served meals, file complaints, and view `/menu-offline` even during temporary network/server downtime.
 
-1. Create a `mess-app-dev` project and a `mess-app-prod` project in Supabase.
-2. In each project, go to **Project Settings -> Database -> Connection String**:
-   - **Transaction Pooler (port 6543)**: Copy this for `DATABASE_URL` and append `?pgbouncer=true&connection_limit=1`.
-   - **Direct / Session Connection (port 5432)**: Copy this for `DIRECT_URL` (used by Prisma migrations).
-3. In each project, go to **Storage** and create a **private** bucket named `student-photos` (public access OFF).
-4. Copy **Project URL** (`SUPABASE_URL`) and **Service Role Key** (`SUPABASE_SERVICE_ROLE_KEY`). Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser.
+### Admin Portal
 
-### 2. Configure Environment Variables
+- **Dashboard & Approval Queue (`/admin`, `/admin/students`)**: Pending student queue (>24h highlighted), concurrent-safe approvals (`409` protection), monotonic non-reused `MESS-0001` ID sequence, reject-and-release-USN, void/edit approval, mid-plan leave, suspend/unsuspend, early renewal extending from `endDate`, multi-admin management (last admin protected).
+- **Live Camera & Manual Scanner (`/admin/scanner`)**: Atomic one-time serve check (`VALID`, `ALREADY_SERVED`, `TOO_EARLY`, `OUTSIDE_WINDOW`, `CANCELLED`, `REVOKED`, `PLAN_EXPIRED`, `SUSPENDED`, `INVALID` screenshot rejection), live photo thumbnail verification, manual `MESS-XXXX` lookup/serve with mandatory audit reason, walk-in cash/UPI guest recording.
+- **Analytics, Recharts & Exports (`/admin/reports`)**: `1 Day`, `3 Months (90d)`, `6 Months`, `12 Months`, and custom IST ranges; `Student-wise`, `Meal-wise`, and `Day-wise` views; Recharts bar charts; deterministic template-based text insights; **Excel (`.xlsx`)**, lightweight **PDF**, and **streaming CSV** exports; guest fee summary & term-end refund lists.
+- **AI Ingredient Helper (`/admin/ai-helper`)**: Gemini generates 1-serving structured JSON ingredients; deterministic server code scales by student count (`1..5000`); normalized dish cache (`recipes_cache`); editable quantities; `"Approximate"` safety disclaimer; manual-entry fallback when free quota runs out.
+- **Security & Operations**: Deny-all RLS policies on every table, insert-only `audit_log` PostgreSQL trigger, CSP/security headers, CSRF same-origin middleware, rate limits/lockouts in PostgreSQL, daily encrypted GitHub Actions backups, and a single daily keep-alive ping (`vercel.json`).
 
-```bash
-cp .env.example .env.local
-```
-
-Generate cryptographically random secrets:
-
-```bash
-openssl rand -hex 32   # use once for SESSION_SECRET
-openssl rand -hex 32   # use once for PHONE_ENCRYPTION_KEY
-```
-
-### 3. Install, Migrate, and Seed
-
-```bash
-npm install
-npx prisma generate
-npx prisma migrate deploy
-npm run db:seed
-```
-
-> **Production deployment**: Set all environment variables in Vercel (Production vs Preview environments mapped to prod vs dev Supabase projects), ensure `DEMO_MODE="false"`, and run `npx prisma migrate deploy` + `npm run db:seed` against production once.
-
-## Development Commands
-
-```bash
-npm run dev           # Start local dev server
-npm run lint          # Run ESLint (--max-warnings 0)
-npm run format:check  # Check Prettier formatting
-npm run typecheck     # Run TypeScript strict typecheck
-npm test              # Run Vitest unit & integration tests
-npm run test:e2e      # Run Playwright E2E tests
-npm run build         # Production build
-```
+---
 
 ## Architecture
 
-- `src/app/api/**` — Thin route handlers: Zod validation, session/RBAC check, call service, centralised error handler.
-- `src/services/**` — Business rules, IST time calculations, integer paise arithmetic, transactions, audit logging.
-- `src/repositories/**` — All Prisma queries and PostgreSQL constraints.
-- `src/lib/**` — Shared utilities (`time/ist.ts`, `money/paise.ts`, crypto, OTP, Turnstile, Brevo, photo processing).
+- `src/app/api/**` — Thin API route handlers: Zod input validation, session/RBAC enforcement, service invocation, centralized error formatting (`handleApiError`).
+- `src/services/**` — Pure business rules, IST calendar arithmetic (`src/lib/time/ist.ts`), integer paise arithmetic (`src/lib/money/paise.ts`), transactions, audit logging.
+- `src/repositories/**` — Prisma database queries, row-level conditional updates, PostgreSQL constraints & sequences.
+- `src/instrumentation.ts` & `src/lib/env.ts` — Startup environment validation failing fast with explicit missing/invalid variable names.
+
+---
+
+## Recommended Screenshots to Capture (For Project Report / Viva)
+
+1. `/` — Public home page showing today's veg menu on Desktop (1280px) & Mobile (375px).
+2. `/register` & OTP Verification — Student registration form with photo upload + Turnstile.
+3. `/admin` — Admin dashboard with pending >24h highlight, today's meal counts, and expiring plans.
+4. `/admin/students` — Pending approval modal showing assigned `MESS-0001` ID and photo thumbnail.
+5. `/meals` — Student 7-day menu with active cancel/un-cancel buttons and ₹ refund credit balance.
+6. `/qr` — Live student rotating QR pass showing the 30-second countdown timer.
+7. `/admin/scanner` — Camera/manual scanner showing `VALID` (with student photo) vs `ALREADY_SERVED` / `INVALID` screenshot rejection.
+8. `/admin/reports` — Recharts bar chart, deterministic text insights, `"Data available: 30 days"`, and Excel/PDF/CSV buttons.
+9. `/admin/ai-helper` — Scaled ingredient breakdown for 450 students with `"Approximate"` banner.
+10. `/admin/audit-log` — Immutable audit trail table.
+
+---
+
+## Setup & Deployment Summary
+
+1. **Create Dev & Prod Supabase Projects**: Use Transaction Pooler (`port 6543`, `?pgbouncer=true&connection_limit=1`) for `DATABASE_URL` and Direct (`port 5432`) for `DIRECT_URL`; create a **private** storage bucket `student-photos`. (Full guide: [docs/deploy-guide.md](docs/deploy-guide.md))
+2. **Configure `.env.local`**:
+   ```bash
+   cp .env.example .env.local
+   openssl rand -hex 32   # SESSION_SECRET
+   openssl rand -hex 32   # PHONE_ENCRYPTION_KEY (64 hex chars)
+   ```
+3. **Install, Migrate, and Seed**:
+   ```bash
+   npm install
+   npx prisma generate
+   npx prisma migrate deploy
+   npm run db:seed        # creates initial admin + plans + meal settings
+   npm run db:demo-seed   # optional: loads 15 dummy students + 30 days of demo data
+   ```
+
+---
+
+## Verification & Utility Commands
+
+```bash
+npm run dev               # Start local development server
+npm run lint              # ESLint (--max-warnings 0)
+npm run format:check      # Prettier formatting verification
+npm run typecheck         # TypeScript strict check (tsc --noEmit)
+npm test                  # Vitest unit & component tests (22 suites)
+npm run test:integration  # Real Embedded PostgreSQL tests (migrations, triggers, concurrency, bug-bash)
+npm run test:e2e:full     # Playwright desktop + mobile end-to-end journeys
+npm run test:load         # 15-student concurrency benchmark against production `next start`
+npm run build             # Production Next.js build
+npm run smoke-test -- https://<your-app>.vercel.app   # Post-deploy health & security-header smoke check
+```
+
+## Documentation Index
+
+- [docs/deploy-guide.md](docs/deploy-guide.md) — Step-by-step Supabase + Vercel + Brevo + Turnstile deployment
+- [docs/demo-script.md](docs/demo-script.md) — 10-minute presentation walkthrough with exact clicks & dummy accounts
+- [docs/viva-questions.md](docs/viva-questions.md) — 32 viva/guide Q&As grounded in the implementation
+- [docs/limitations-and-future-work.md](docs/limitations-and-future-work.md) — Current scope & planned extensions
+- [docs/decisions.md](docs/decisions.md) — Recorded defaults & engineering decisions
+- [docs/pen-test-checklist.md](docs/pen-test-checklist.md) — Security verification checklist
+- [docs/backup-restore.md](docs/backup-restore.md) — Encrypted backup & restore runbook
+- [docs/scaling-notes.md](docs/scaling-notes.md) — 1,000–2,000 student scaling notes
+- [docs/final-test-checklist.md](docs/final-test-checklist.md) — Pre-demo automated & manual checks

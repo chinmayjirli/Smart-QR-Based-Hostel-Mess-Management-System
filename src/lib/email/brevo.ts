@@ -1,3 +1,5 @@
+import fs from "node:fs/promises";
+
 export interface SendEmailInput {
   toEmail: string;
   toName?: string;
@@ -24,6 +26,18 @@ export const brevoEmailProvider: EmailProvider = {
     if (!apiKey || apiKey.startsWith("replace-with-")) {
       if (process.env.NODE_ENV === "production") {
         throw new Error("BREVO_API_KEY is not configured in production.");
+      }
+      const capturePath = process.env.E2E_OTP_CAPTURE_FILE;
+      if (capturePath) {
+        await fs.appendFile(
+          capturePath,
+          JSON.stringify({
+            toEmail: input.toEmail,
+            subject: input.subject,
+            textContent: input.textContent,
+          }) + "\n",
+          "utf8"
+        );
       }
       return { delivered: false, provider: "dev-noop" };
     }

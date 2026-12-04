@@ -1,0 +1,51 @@
+# Deployment Guide: Vercel Hobby + Dev & Prod Supabase (`docs/deploy-guide.md`)
+
+## 1. Create Separate `dev` and `prod` Supabase Projects
+
+Never share a database or storage bucket between development and production.
+
+1. Create two Supabase projects: `mess-portal-dev` and `mess-portal-prod`.
+2. In each project:
+   - **Database Connection Strings**:
+     - `DATABASE_URL`: Transaction Pooler (port `6543`) with `?pgbouncer=true&connection_limit=1`.
+     - `DIRECT_URL`: Direct connection (port `5432`) for Prisma migrations and `pg_dump` backups.
+   - **Private Storage Bucket**:
+     - Go to **Storage -> New Bucket**, create `student-photos` with **Public bucket OFF**.
+   - **API Keys**:
+     - Copy `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (server-side only, never `NEXT_PUBLIC_`).
+
+## 2. Configure Cloudflare Turnstile & Brevo (Production)
+
+1. **Cloudflare Turnstile**:
+   - Create a Turnstile widget in Cloudflare Dashboard -> add your production Vercel domain (`your-app.vercel.app`) and `localhost` (for dev widget or use Cloudflare test keys in `.env.local`).
+   - Copy Site Key (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`) and Secret Key (`TURNSTILE_SECRET_KEY`).
+2. **Brevo Transactional Email**:
+   - Create a Brevo account, verify a sender email (`BREVO_SENDER_EMAIL`), and generate an API v3 key (`BREVO_API_KEY`).
+
+## 3. Configure Environment Variables on Vercel
+
+In Vercel Project Settings -> Environment Variables:
+
+- Map **Preview / Development** variables to `mess-portal-dev`.
+- Map **Production** variables to `mess-portal-prod`, and ensure:
+  - `DEMO_MODE="false"` (MANDATORY in production!)
+  - `SESSION_SECRET` and `PHONE_ENCRYPTION_KEY` generated via `openssl rand -hex 32` (different values for dev vs prod).
+  - `GEMINI_API_KEY` set for the Admin AI Ingredient Helper.
+  - `CRON_SECRET` set (Vercel sends `Authorization: Bearer <CRON_SECRET>` to `/api/cron/keep-alive`).
+
+## 4. Run Production Migrations & Seed First Admin
+
+Run once from your machine pointing to production `DIRECT_URL` (or via a protected deploy step):
+
+```bash
+npx prisma migrate deploy
+ADMIN_SEED_NAME="Mess Admin" ADMIN_SEED_EMAIL="admin@college.edu" ADMIN_SEED_PASSWORD="StrongPassword!" npm run db:seed
+```
+
+> Verify `/api/health` returns `{"ok":true,"database":"connected"}` and that `0002_rls_and_immutability` RLS policies and `audit_log` trigger are active.
+
+## 5. Backups & External Uptime Pinger
+
+1. Add GitHub Repository Secrets (`PROD_DIRECT_URL`, `PROD_SUPABASE_URL`, `PROD_SUPABASE_SERVICE_ROLE_KEY`, `PROD_SUPABASE_BUCKET`, `BACKUP_ENCRYPTION_PASSPHRASE`) to enable `.github/workflows/backup.yml`.
+2. Configure a free uptime pinger (e.g., UptimeRobot or BetterStack) to send a `GET` request to `https://<your-app>.vercel.app/api/health` every 5 minutes and alert via email on downtime.
+3. `vercel.json` runs `/api/cron/keep-alive` once daily at `02:00 UTC` to keep the Supabase free-tier database active.

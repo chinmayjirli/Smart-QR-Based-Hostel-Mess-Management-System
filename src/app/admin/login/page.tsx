@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,26 @@ export default function AdminLoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [demoAdmin, setDemoAdmin] = useState<{ email: string; password: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/public/demo-info")
+      .then((res) => (res.ok ? res.json() : null))
+      .then(
+        (
+          data: {
+            demoMode?: boolean;
+            accounts?: Array<{ role: string; email: string; password: string }>;
+          } | null
+        ) => {
+          if (data?.demoMode && Array.isArray(data.accounts)) {
+            const adm = data.accounts.find((a) => a.role === "ADMIN");
+            if (adm) setDemoAdmin({ email: adm.email, password: adm.password });
+          }
+        }
+      )
+      .catch(() => undefined);
+  }, []);
 
   const handlePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,11 +100,15 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <AppShell navLinks={[{ href: "/", label: "Home" }]}>
-      <div className="mx-auto max-w-md">
+    <AppShell subtitle="Admin Command Center" navLinks={[{ href: "/", label: "Home" }]}>
+      <div className="mx-auto flex max-w-md flex-col gap-4">
         <Card>
           <CardHeader>
-            <CardTitle>Admin Login</CardTitle>
+            <div className="mb-1 inline-flex w-fit items-center gap-1.5 rounded-full bg-light-primary-soft px-2.5 py-1 text-xs font-semibold text-light-on-primary-soft">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              Staff Access
+            </div>
+            <CardTitle className="text-xl">Admin Login</CardTitle>
             <CardDescription>Email OTP is required on every administrator sign-in.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -115,8 +140,26 @@ export default function AdminLoginPage() {
                 <Button type="submit" className="w-full" disabled={loading}>
                   {loading ? "Checking..." : "Send Login OTP"}
                 </Button>
-                <div className="text-right text-xs">
-                  <Link href="/reset-password" className="text-primary hover:underline">
+                <div className="flex items-center justify-between text-xs">
+                  {demoAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmail(demoAdmin.email);
+                        setPassword(demoAdmin.password);
+                      }}
+                      className="inline-flex items-center gap-1 font-semibold text-light-primary hover:underline"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Fill Demo Admin
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  <Link
+                    href="/reset-password"
+                    className="font-semibold text-light-primary hover:underline"
+                  >
                     Reset password
                   </Link>
                 </div>
@@ -132,6 +175,7 @@ export default function AdminLoginPage() {
                     required
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value)}
+                    className="font-mono tracking-widest"
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={loading}>

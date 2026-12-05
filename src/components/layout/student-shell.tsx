@@ -22,7 +22,7 @@ export function StudentShell({
 
   const navLinks = approved
     ? [
-        { href: "/dashboard", label: "Overview" },
+        { href: "/dashboard", label: "Dashboard" },
         { href: "/meals", label: "Menu & Cancel" },
         { href: "/qr", label: "QR Pass" },
         { href: "/guests", label: "Guests" },
@@ -32,7 +32,13 @@ export function StudentShell({
     : [{ href: "/dashboard", label: "Status" }];
 
   return (
-    <AppShell userLabel={userLabel} navLinks={navLinks} onLogout={handleLogout}>
+    <AppShell
+      title="MessMate"
+      subtitle="Student Portal"
+      userLabel={userLabel}
+      navLinks={navLinks}
+      onLogout={handleLogout}
+    >
       {children}
     </AppShell>
   );

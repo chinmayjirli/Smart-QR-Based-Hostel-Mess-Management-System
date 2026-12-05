@@ -4,6 +4,16 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, PlanType, SubscriptionStatus } from "@prisma/client";
+import {
+  Bell,
+  CalendarX,
+  CheckCircle2,
+  Clock,
+  QrCode,
+  Users,
+  Utensils,
+  Wallet,
+} from "lucide-react";
 import { StudentShell } from "@/components/layout/student-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -52,9 +62,16 @@ interface StudentPortalPayload {
   }>;
 }
 
+interface TodayMenuMeal {
+  mealType: string;
+  dishes: string[];
+  isMealClosed: boolean;
+}
+
 export default function StudentDashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<StudentPortalPayload | null>(null);
+  const [todayMenu, setTodayMenu] = useState<TodayMenuMeal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -82,6 +99,15 @@ export default function StudentDashboardPage() {
       setReapplyUsn(json.usn ?? json.releasedUsn ?? "");
       setReapplyRoom(json.roomNumber);
       setReapplyPlan(json.preferredPlanType);
+
+      if (json.approvalStatus === ApprovalStatus.APPROVED) {
+        fetch("/api/student/menu?days=1")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((menuJson: { days?: Array<{ meals?: TodayMenuMeal[] }> } | null) => {
+            setTodayMenu(menuJson?.days?.[0]?.meals ?? []);
+          })
+          .catch(() => undefined);
+      }
     } catch {
       setError("Network error.");
     } finally {
@@ -129,16 +155,17 @@ export default function StudentDashboardPage() {
 
   const activeSub = data?.subscriptions.find((s) => s.status === SubscriptionStatus.ACTIVE);
   const isApproved = data?.approvalStatus === ApprovalStatus.APPROVED;
+  const firstName = data?.name.split(" ")[0] ?? "";
 
   return (
     <StudentShell
       approved={isApproved}
-      userLabel={data ? `${data.name}${data.messId ? ` (${data.messId})` : ""}` : undefined}
+      userLabel={data ? `${data.name}${data.messId ? ` · ${data.messId}` : ""}` : undefined}
     >
       {loading ? (
         <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            Loading your mess status...
+          <CardContent className="py-10 text-center text-sm text-light-on-surface-variant">
+            Loading your MessMate status...
           </CardContent>
         </Card>
       ) : error && !data ? (
@@ -151,26 +178,71 @@ export default function StudentDashboardPage() {
           {data.approvalStatus === ApprovalStatus.PENDING && (
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle>Application Status: Pending Approval</CardTitle>
-                  <Badge variant="warning">Pending</Badge>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-xl">Application Status: Pending Approval</CardTitle>
+                    <CardDescription>
+                      Your registration is awaiting offline Cash/UPI fee verification by the mess
+                      admin.
+                    </CardDescription>
+                  </div>
+                  <Badge variant="warning">Pending Verification</Badge>
                 </div>
-                <CardDescription>
-                  Your mess registration is awaiting offline payment verification and admin
-                  approval.
-                </CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2 text-sm">
-                <p>
-                  <strong>USN:</strong> {data.usn ?? "—"} &middot; <strong>Room:</strong>{" "}
-                  {data.roomNumber}
-                </p>
-                <p>
-                  <strong>Preferred Plan:</strong> {data.preferredPlanType}
-                </p>
-                <p className="text-muted-foreground">
-                  Submitted: {formatIstDateTime(new Date(data.submittedAt))}
-                </p>
+              <CardContent className="space-y-5 text-sm">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="flex items-start gap-2.5 rounded-lg border border-light-success/40 bg-light-success-container/60 p-3">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-light-success" />
+                    <div>
+                      <div className="text-xs font-bold text-light-on-success-container">
+                        1. Email OTP Verified
+                      </div>
+                      <div className="text-xs text-light-on-success-container/80">{data.email}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5 rounded-lg border border-light-warning/40 bg-light-warning-container/70 p-3">
+                    <Clock className="mt-0.5 h-4 w-4 shrink-0 text-light-warning" />
+                    <div>
+                      <div className="text-xs font-bold text-light-on-warning-container">
+                        2. Admin Fee Check
+                      </div>
+                      <div className="text-xs text-light-on-warning-container/80">
+                        Pay Cash/UPI at mess office
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-2.5 rounded-lg border border-light-outline-variant bg-light-surface-subtle p-3">
+                    <QrCode className="mt-0.5 h-4 w-4 shrink-0 text-light-on-surface-variant" />
+                    <div>
+                      <div className="text-xs font-bold text-light-on-surface">
+                        3. MESS ID &amp; QR Pass
+                      </div>
+                      <div className="text-xs text-light-on-surface-variant">
+                        Activates upon approval
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-4 rounded-xl border border-light-outline-variant bg-light-surface-subtle p-4">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={data.photoThumbUrl}
+                    alt={`${data.name} registration photo`}
+                    className="h-16 w-16 rounded-lg border border-light-outline-variant object-cover"
+                  />
+                  <div className="space-y-1">
+                    <p className="font-semibold text-light-on-surface">
+                      {data.name} · <span className="font-mono">{data.usn ?? "—"}</span>
+                    </p>
+                    <p className="text-xs text-light-on-surface-variant">
+                      Room {data.roomNumber} · Preferred Plan: {data.preferredPlanType}
+                    </p>
+                    <p className="font-mono text-xs text-light-on-surface-variant tabular-nums">
+                      Submitted: {formatIstDateTime(new Date(data.submittedAt))}
+                    </p>
+                  </div>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -223,7 +295,7 @@ export default function StudentDashboardPage() {
                       <Label htmlFor="rPlan">Preferred Plan</Label>
                       <select
                         id="rPlan"
-                        className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        className="flex h-10 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
                         value={reapplyPlan}
                         onChange={(e) => setReapplyPlan(e.target.value as PlanType)}
                       >
@@ -251,25 +323,31 @@ export default function StudentDashboardPage() {
                 </CardHeader>
                 <CardContent className="text-sm">
                   Your earned cancellation refund credit of{" "}
-                  <strong>{formatInr(data.refundBalancePaise)}</strong> is preserved pending admin
-                  settlement.
+                  <strong className="font-mono">{formatInr(data.refundBalancePaise)}</strong> is
+                  preserved pending admin settlement.
                 </CardContent>
               </Card>
             </div>
           )}
 
           {data.approvalStatus === ApprovalStatus.APPROVED && (
-            <>
-              <div className="grid gap-6 md:grid-cols-3">
-                <Card className="md:col-span-2">
+            <div className="space-y-6">
+              {/* Top Hero Split (MessMate Student Dashboard Desktop/Mobile) */}
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                <Card className="lg:col-span-8">
                   <CardHeader>
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <CardTitle className="text-xl">{data.name}</CardTitle>
-                        <CardDescription>
-                          MESS ID: <strong>{data.messId}</strong> &middot; USN: {data.usn} &middot;
-                          Room {data.roomNumber}
-                        </CardDescription>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="space-y-1">
+                        <h1 className="font-display text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+                          Welcome back, {firstName}
+                        </h1>
+                        <p className="text-sm text-light-on-surface-variant">
+                          MESS ID:{" "}
+                          <span className="font-mono font-semibold text-light-on-surface tabular-nums">
+                            {data.messId}
+                          </span>{" "}
+                          · USN {data.usn} · Room {data.roomNumber}
+                        </p>
                       </div>
                       <Badge
                         variant={
@@ -284,55 +362,77 @@ export default function StudentDashboardPage() {
                       </Badge>
                     </div>
                   </CardHeader>
+
                   <CardContent className="space-y-4 text-sm">
                     {activeSub ? (
-                      <div className="rounded-lg border bg-muted/30 p-4 space-y-1.5">
-                        <p>
-                          <strong>Plan:</strong> {activeSub.planType} ({activeSub.paymentMode})
-                        </p>
-                        <p>
-                          <strong>Fee Paid:</strong> {formatInr(activeSub.amountPaidPaise)}
-                        </p>
-                        <p>
-                          <strong>Validity (IST):</strong> {activeSub.startDate} to{" "}
-                          {activeSub.endDate} (Grace until {data.lifecycle.graceEndDate})
-                        </p>
+                      <div className="grid gap-3 rounded-xl border border-light-outline-variant bg-light-surface-subtle p-4 sm:grid-cols-3">
+                        <div>
+                          <span className="text-xs text-light-on-surface-variant">Mess Plan</span>
+                          <p className="font-semibold text-light-on-surface">
+                            {activeSub.planType} ({activeSub.paymentMode})
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-xs text-light-on-surface-variant">Fee Paid</span>
+                          <p className="font-mono font-semibold text-light-on-surface tabular-nums">
+                            {formatInr(activeSub.amountPaidPaise)}
+                          </p>
+                        </div>
+                        <div>
+                          <span className="text-xs text-light-on-surface-variant">
+                            Valid Dates (IST)
+                          </span>
+                          <p className="font-mono text-xs font-semibold text-light-on-surface tabular-nums">
+                            {activeSub.startDate} to {activeSub.endDate}
+                          </p>
+                          <p className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                            Grace until {data.lifecycle.graceEndDate}
+                          </p>
+                        </div>
                       </div>
                     ) : (
                       <Alert variant="warning">No active subscription found.</Alert>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-4">
-                      <div>
-                        <p className="text-xs uppercase tracking-wide text-muted-foreground">
-                          Refund Credit Balance (End-of-Term)
-                        </p>
-                        <p className="text-xl font-bold text-emerald-800">
-                          {formatInr(data.refundBalancePaise)}
-                        </p>
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-light-success/30 bg-light-success-container/60 p-4">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-light-success text-light-on-success">
+                          <Wallet className="h-5 w-5" />
+                        </span>
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wide text-light-on-success-container">
+                            Refund Credit Balance
+                          </p>
+                          <p className="font-mono text-xl font-bold text-light-on-success-container tabular-nums">
+                            {formatInr(data.refundBalancePaise)}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-xs text-muted-foreground">
+                      <span className="font-mono text-xs text-light-on-success-container/80 tabular-nums">
                         Capped at {formatInr(data.feePaidCapPaise)} paid
-                      </p>
+                      </span>
                     </div>
 
                     <div className="flex flex-wrap gap-2">
                       <Link
                         href="/qr"
-                        className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground"
+                        className="inline-flex h-10 items-center gap-2 rounded-lg bg-light-primary px-4 text-sm font-semibold text-light-on-primary shadow-sm transition hover:bg-light-primary-container"
                       >
+                        <QrCode className="h-4 w-4" />
                         Open Meal QR Pass
                       </Link>
                       <Link
                         href="/meals"
-                        className="inline-flex h-9 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent"
+                        className="inline-flex h-10 items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface px-4 text-sm font-semibold text-light-on-surface shadow-sm hover:bg-light-surface-container-low"
                       >
+                        <CalendarX className="h-4 w-4 text-light-primary" />
                         Menu &amp; Cancellations
                       </Link>
                       <Link
                         href="/guests"
-                        className="inline-flex h-9 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent"
+                        className="inline-flex h-10 items-center gap-2 rounded-lg border border-light-outline-variant bg-light-surface px-4 text-sm font-semibold text-light-on-surface shadow-sm hover:bg-light-surface-container-low"
                       >
+                        <Users className="h-4 w-4 text-light-on-surface-variant" />
                         Book Guests
                       </Link>
                       {(data.lifecycle.state === "GRACE" ||
@@ -340,7 +440,6 @@ export default function StudentDashboardPage() {
                         (data.lifecycle.daysUntilEnd !== null &&
                           data.lifecycle.daysUntilEnd <= 5)) && (
                         <Button
-                          size="sm"
                           variant="secondary"
                           onClick={handleRequestRenewal}
                           disabled={Boolean(data.renewalRequestedAt)}
@@ -352,24 +451,80 @@ export default function StudentDashboardPage() {
                   </CardContent>
                 </Card>
 
-                <Card>
+                {/* Right Counter Card */}
+                <Card className="flex flex-col justify-between lg:col-span-4">
                   <CardHeader>
-                    <CardTitle className="text-base">Counter Photo &amp; Alerts</CardTitle>
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="text-base">Counter Identity</CardTitle>
+                      <Badge variant="success">Verified</Badge>
+                    </div>
                   </CardHeader>
-                  <CardContent className="flex flex-col items-center gap-3">
+                  <CardContent className="flex flex-1 flex-col items-center justify-between gap-4 text-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={data.photoThumbUrl}
                       alt={`${data.name} verified profile photo`}
-                      className="h-36 w-36 rounded-xl border object-cover"
+                      className="h-32 w-32 rounded-xl border border-light-outline-variant object-cover shadow-sm"
                     />
-                    <Link href="/notifications" className="text-xs text-primary hover:underline">
+                    <div className="space-y-1">
+                      <p className="font-mono text-sm font-bold text-light-on-surface">
+                        {data.messId}
+                      </p>
+                      <p className="text-xs text-light-on-surface-variant">
+                        Shown on counter scanner at check-in
+                      </p>
+                    </div>
+                    <Link
+                      href="/notifications"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-light-outline-variant bg-light-surface-subtle px-3 py-2 text-xs font-semibold text-light-primary hover:bg-light-surface-container-low"
+                    >
+                      <Bell className="h-3.5 w-3.5" />
                       {data.unreadNotifications} unread notification(s)
                     </Link>
                   </CardContent>
                 </Card>
               </div>
-            </>
+
+              {/* Today's Veg Menu Preview */}
+              {todayMenu.length > 0 && (
+                <Card>
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between">
+                      <CardTitle className="flex items-center gap-2 text-base">
+                        <Utensils className="h-4 w-4 text-light-primary" />
+                        Today&apos;s Pure Vegetarian Menu
+                      </CardTitle>
+                      <Link
+                        href="/meals"
+                        className="text-xs font-semibold text-light-primary hover:underline"
+                      >
+                        Manage 7-Day Meals →
+                      </Link>
+                    </div>
+                  </CardHeader>
+                  <CardContent>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {todayMenu.map((m) => (
+                        <div
+                          key={m.mealType}
+                          className="rounded-xl border border-light-outline-variant bg-light-surface-subtle p-3.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-display text-sm font-bold text-light-on-surface">
+                              {m.mealType}
+                            </span>
+                            {m.isMealClosed && <Badge variant="destructive">Closed</Badge>}
+                          </div>
+                          <p className="mt-1.5 text-xs leading-relaxed text-light-on-surface-variant">
+                            {m.dishes.length > 0 ? m.dishes.join(", ") : "Menu not published yet."}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
           )}
         </div>
       ) : null}

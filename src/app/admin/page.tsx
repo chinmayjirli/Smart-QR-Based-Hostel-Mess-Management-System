@@ -167,19 +167,37 @@ export default function AdminApprovalQueuePage() {
   return (
     <AdminShell>
       <div className="space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+          <div>
+            <h1 className="font-display text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              MessMate Live Operations
+            </h1>
+            <p className="text-sm text-light-on-surface-variant">
+              Pending student verification queue, daily meal prep counts, and plan renewals.
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 text-xs font-semibold text-light-on-success-container shadow-sm">
+            <span className="relative flex h-2 w-2 items-center justify-center" aria-hidden="true">
+              <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+            </span>
+            <span>IST Read-Time Active</span>
+          </span>
+        </div>
+
         {dashboard && (
           <div className="grid gap-4 sm:grid-cols-3">
             <Card>
               <CardHeader className="pb-2">
                 <CardDescription>Pending Approvals</CardDescription>
-                <CardTitle className="text-2xl flex items-center gap-2">
+                <CardTitle className="flex items-center gap-2 font-mono text-2xl tabular-nums">
                   {dashboard.pendingApprovalsCount}
                   {dashboard.pendingOver24hCount > 0 && (
                     <Badge variant="warning">{dashboard.pendingOver24hCount} &gt;24h</Badge>
                   )}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
+              <CardContent className="text-xs text-light-on-surface-variant">
                 Unread complaints: {dashboard.unreadComplaintsCount}
               </CardContent>
             </Card>

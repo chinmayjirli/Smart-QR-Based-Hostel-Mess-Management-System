@@ -4,23 +4,26 @@
 
 @layer base {
   :root {
-    --background: 210 20% 98%;
-    --foreground: 222 47% 11%;
+    --font-display: "Red Hat Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-body: "Radio Canada Big", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --font-mono: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --background: 210 17% 98%;
+    --foreground: 240 6% 10%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --primary: 158 64% 32%;
+    --card-foreground: 240 6% 10%;
+    --primary: 350 86% 38%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 25% 93%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 210 20% 94%;
-    --muted-foreground: 215 16% 42%;
-    --accent: 158 35% 92%;
-    --accent-foreground: 158 64% 22%;
-    --destructive: 0 72% 51%;
+    --secondary: 240 5% 96%;
+    --secondary-foreground: 240 6% 10%;
+    --muted: 240 5% 96%;
+    --muted-foreground: 240 4% 38%;
+    --accent: 0 86% 97%;
+    --accent-foreground: 0 70% 35%;
+    --destructive: 0 72% 42%;
     --destructive-foreground: 0 0% 100%;
-    --border: 214 20% 88%;
-    --input: 214 20% 84%;
-    --ring: 158 64% 32%;
+    --border: 240 6% 90%;
+    --input: 240 5% 84%;
+    --ring: 350 86% 38%;
     --radius: 0.625rem;
   }
 
@@ -29,6 +32,176 @@
   }
 
   body {
-    @apply bg-background text-foreground antialiased;
+    @apply bg-light-surface-subtle text-light-on-surface font-body antialiased;
+  }
+}
+
+/* MessMate Stitch Motion UX Keyframes */
+@keyframes mmFloatA {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(4deg);
+  }
+}
+
+@keyframes mmFloatB {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(8px) rotate(-5deg);
+  }
+}
+
+@keyframes mmSteam {
+  0% {
+    transform: translateY(5px) scaleY(0.92);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translateY(-5px) scaleY(1.06);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateY(-12px) scaleY(0.95);
+    opacity: 0.15;
+  }
+}
+
+@keyframes mmOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes mmCardRise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mmPulseRing {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.75;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.15;
+  }
+}
+
+@keyframes mmScanBeam {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(144px);
+  }
+}
+
+@keyframes mmQuoteBar {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes mmAccentInk {
+  0%,
+  100% {
+    color: #18181b;
+    transform: translateY(0);
+  }
+  50% {
+    color: #be123c;
+    transform: translateY(-1.5px);
+  }
+}
+
+.mm-float-a {
+  animation: mmFloatA 7s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-float-b {
+  animation: mmFloatB 8.5s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-steam-1 {
+  animation: mmSteam 2.8s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-steam-2 {
+  animation: mmSteam 2.8s ease-in-out 0.9s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-steam-3 {
+  animation: mmSteam 2.8s ease-in-out 1.7s infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-orbit {
+  animation: mmOrbit 28s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.mm-card-rise {
+  animation: mmCardRise 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-live-ring {
+  animation: mmPulseRing 2s ease-out infinite;
+}
+
+.mm-scan-beam {
+  animation: mmScanBeam 2.4s ease-in-out infinite;
+}
+
+.animate-quote-bar {
+  transform-origin: left;
+  animation: mmQuoteBar 7.5s linear infinite;
+}
+
+.mm-word-accent {
+  display: inline-block;
+  animation: mmAccentInk 3.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-float-a,
+  .mm-float-b,
+  .mm-steam-1,
+  .mm-steam-2,
+  .mm-steam-3,
+  .mm-orbit,
+  .mm-card-rise,
+  .animate-live-ring,
+  .mm-scan-beam,
+  .animate-quote-bar,
+  .mm-word-accent {
+    animation: none !important;
   }
 }

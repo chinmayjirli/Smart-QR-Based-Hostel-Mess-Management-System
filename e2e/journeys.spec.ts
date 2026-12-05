@@ -100,7 +100,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   // 3. Student sees APPROVED + MESS-0001, cancels & un-cancels meal, opens rotating QR
   await studentPage.reload({ waitUntil: "networkidle" });
-  await expect(studentPage.getByText("MESS-0001", { exact: true })).toBeVisible();
+  await expect(studentPage.getByText("MESS-0001", { exact: true }).first()).toBeVisible();
 
   await studentPage.goto("/meals", { waitUntil: "networkidle" });
   const tomorrowBreakfastBtn = studentPage

@@ -3,19 +3,19 @@ import React from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Hostel Mess Management Portal",
+  title: "MessMate — Hostel Mess Management Portal",
   description:
     "Responsive PWA for college hostel mess registration, menu viewing, meal cancellation, and rotating QR meal passes.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Mess Portal",
+    title: "MessMate",
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#1d855f",
+  themeColor: "#D92F40",
   width: "device-width",
   initialScale: 1,
 };
@@ -27,7 +27,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen font-sans antialiased">{children}</body>
+      <body className="min-h-screen bg-light-surface-subtle font-body text-light-on-surface antialiased">
+        {children}
+      </body>
     </html>
   );
 }

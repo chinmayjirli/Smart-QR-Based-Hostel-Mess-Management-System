@@ -161,10 +161,24 @@ export default function RegisterPage() {
         { href: "/login", label: "Login" },
       ]}
     >
-      <div className="mx-auto max-w-2xl">
+      <div className="mx-auto flex max-w-2xl flex-col gap-5">
+        <div className="text-center">
+          <div className="mx-auto mb-2 inline-flex items-center gap-2 rounded-full bg-light-primary-soft px-3 py-1 text-xs font-semibold text-light-on-primary-soft">
+            {registeredEmail ? "Step 2 of 2 · Email Verification" : "Step 1 of 2 · Student Details"}
+          </div>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+            Student Registration
+          </h1>
+          <p className="mt-1 text-sm text-light-on-surface-variant">
+            Verify your hostel details and student email to activate your MessMate QR pass.
+          </p>
+        </div>
+
         <Card>
           <CardHeader>
-            <CardTitle className="text-xl">Student Mess Registration</CardTitle>
+            <CardTitle className="text-lg">
+              {registeredEmail ? "Verify Your Email OTP" : "Hostel & Account Information"}
+            </CardTitle>
             <CardDescription>
               Register once with your college USN and your own personal email address.
             </CardDescription>

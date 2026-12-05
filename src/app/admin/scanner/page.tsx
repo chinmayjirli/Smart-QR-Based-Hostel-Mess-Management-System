@@ -224,15 +224,29 @@ export default function AdminScannerPage() {
               <CardDescription>Point phone/laptop camera at student QR screen.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {cameraActive && (
-                <div className="overflow-hidden rounded-lg border bg-black">
+              {cameraActive ? (
+                <div className="relative overflow-hidden rounded-xl border border-light-outline-variant bg-charcoal">
                   <video
                     ref={videoRef}
-                    className="w-full max-h-72 object-cover"
+                    className="max-h-72 w-full object-cover"
                     playsInline
                     muted
                   />
                   <canvas ref={canvasRef} className="hidden" />
+                </div>
+              ) : (
+                <div className="relative flex min-h-48 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl bg-charcoal p-5 text-white">
+                  <div className="relative flex h-36 w-36 items-center justify-center">
+                    <span className="absolute left-0 top-0 h-5 w-5 rounded-tl-sm border-l-2 border-t-2 border-light-primary-container" />
+                    <span className="absolute right-0 top-0 h-5 w-5 rounded-tr-sm border-r-2 border-t-2 border-light-primary-container" />
+                    <span className="absolute bottom-0 left-0 h-5 w-5 rounded-bl-sm border-b-2 border-l-2 border-light-primary-container" />
+                    <span className="absolute bottom-0 right-0 h-5 w-5 rounded-br-sm border-b-2 border-r-2 border-light-primary-container" />
+                    <div className="mm-scan-beam absolute inset-x-3 top-1 h-0.5 rounded-full bg-light-primary-container" />
+                    <span className="font-mono text-xs text-white/80">Gate Viewfinder Ready</span>
+                  </div>
+                  <span className="text-xs text-white/75">
+                    Start Camera Scanner or paste a rotating token below
+                  </span>
                 </div>
               )}
 

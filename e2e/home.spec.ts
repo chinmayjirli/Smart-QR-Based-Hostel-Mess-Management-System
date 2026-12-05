@@ -16,7 +16,11 @@ test("home, offline menu, and 404 render cleanly on mobile and laptop with zero 
   // Laptop viewport
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: /College Hostel Mess Portal/i })).toBeVisible();
+  await expect(
+    page.getByRole("heading", {
+      name: /Zero-queue QR mess check-ins|Smart hostel dining|Live menus & instant meal control/i,
+    })
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: /New Student Registration/i })).toBeVisible();
   await expect(page.getByText(/1\. Register & Verify/i)).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /Mess Rules & Regulations/i })).toBeVisible();

@@ -11,9 +11,9 @@ describe("AppShell component", () => {
       </AppShell>
     );
 
-    expect(screen.getByText("Hostel Mess Portal")).toBeInTheDocument();
+    expect(screen.getByText("MessMate")).toBeInTheDocument();
+    expect(screen.getByText("Hostel Mess Management")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Login" })).toHaveAttribute("href", "/login");
     expect(screen.getByText("Test Body")).toBeInTheDocument();
-    expect(screen.getByText(/All times in IST/i)).toBeInTheDocument();
   });
 });

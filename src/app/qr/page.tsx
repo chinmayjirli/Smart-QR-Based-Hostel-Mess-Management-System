@@ -2,13 +2,9 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { MealType } from "@prisma/client";
-import { Info, RefreshCw, Utensils } from "lucide-react";
 import QRCode from "qrcode";
 import { StudentShell } from "@/components/layout/student-shell";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
 import { formatIstDateTime, getDefaultQrMealTarget } from "@/lib/time/ist";
 
@@ -27,6 +23,14 @@ interface PassPayload {
   serverTimeMs: number;
 }
 
+interface StudentBrief {
+  name: string;
+  messId: string | null;
+  roomNumber: string;
+  preferredPlanType: string;
+  refundBalancePaise: number;
+}
+
 const MEAL_TIMINGS_TEXT: Record<MealType, string> = {
   BREAKFAST: "7:30 – 10:30 AM IST",
   LUNCH: "12:30 – 3:00 PM IST",
@@ -38,6 +42,7 @@ export default function StudentQrPage() {
   const [mealDate, setMealDate] = useState(initialTarget.mealDate);
   const [mealType, setMealType] = useState<MealType>(initialTarget.mealType as MealType);
   const [passData, setPassData] = useState<PassPayload | null>(null);
+  const [profile, setProfile] = useState<StudentBrief | null>(null);
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
   const [liveToken, setLiveToken] = useState<string>("");
@@ -45,6 +50,15 @@ export default function StudentQrPage() {
   const [liveClock, setLiveClock] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/student/profile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json: StudentBrief | null) => {
+        if (json) setProfile(json);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const fetchPass = useCallback(async () => {
     setLoading(true);
@@ -110,153 +124,228 @@ export default function StudentQrPage() {
     };
   }, [liveToken, passData, serverOffsetMs]);
 
+  const initials = profile?.name
+    ? profile.name
+        .split(" ")
+        .map((n) => n[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "MM";
+
   return (
-    <StudentShell approved>
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Top Hero Strip + Meal Tab Switcher (MessMate QR Pass) */}
-        <Card>
-          <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
-            <div>
-              <h1 className="font-display text-2xl font-bold text-light-on-surface sm:text-3xl">
-                Mess QR Pass
-              </h1>
-              <p className="text-sm text-light-on-surface-variant">
-                Rotates every 30s synced to server IST clock · Anti-screenshot enforced
-              </p>
-            </div>
+    <StudentShell
+      approved
+      refundBalancePaise={profile?.refundBalancePaise}
+      mobileBg="/images/qr-mobile-bg.png"
+      desktopBg="/images/qr-desktop-bg.png"
+    >
+      <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+        {/* Hero Header & Meal Switcher */}
+        <section className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-wrap items-center justify-between gap-gutter-md animate-surface-enter">
+          <div className="flex flex-col gap-gutter-xs">
+            <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface">
+              Mess QR Pass
+            </h1>
+            <p className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant tabular-nums">
+              {mealDate} · Rotates every 30s synced to server IST clock
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                type="date"
-                aria-label="Meal date"
-                className="flex h-10 rounded-lg border border-light-outline-variant bg-light-surface px-3 font-mono text-xs font-semibold tabular-nums"
-                value={mealDate}
-                onChange={(e) => setMealDate(e.target.value)}
-              />
-              <div
-                role="tablist"
-                aria-label="Select meal for QR code"
-                className="inline-flex items-center gap-1 rounded-lg border border-light-outline-variant bg-light-surface-subtle p-1"
-              >
-                {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="tab"
-                    aria-selected={mealType === m}
-                    onClick={() => setMealType(m)}
-                    className={
-                      mealType === m
-                        ? "rounded-md bg-light-primary px-3 py-1.5 text-xs font-semibold text-light-on-primary shadow-sm"
-                        : "rounded-md px-3 py-1.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface"
-                    }
-                  >
-                    {m.charAt(0) + m.slice(1).toLowerCase()}
-                  </button>
-                ))}
-              </div>
+          <div className="flex flex-wrap items-center gap-gutter-xs">
+            <input
+              type="date"
+              aria-label="Meal date"
+              className="h-10 rounded border border-light-outline-variant bg-light-surface px-3 font-mono text-mono-md text-light-on-surface tabular-nums"
+              value={mealDate}
+              onChange={(e) => setMealDate(e.target.value)}
+            />
+            <div
+              role="tablist"
+              aria-label="Select meal for QR code"
+              className="inline-flex items-center gap-gutter-xs p-1 rounded-md bg-light-surface-subtle border border-light-outline-variant shrink-0"
+            >
+              {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="tab"
+                  aria-selected={mealType === m}
+                  onClick={() => setMealType(m)}
+                  className={
+                    mealType === m
+                      ? "py-1.5 px-3 rounded font-label text-label-md bg-light-primary text-light-on-primary shadow-sm transition duration-press-feedback ease-press-feedback"
+                      : "py-1.5 px-3 rounded font-label text-label-md text-light-on-surface-variant hover:bg-light-surface transition duration-press-feedback ease-press-feedback"
+                  }
+                >
+                  {m.charAt(0) + m.slice(1).toLowerCase()}
+                </button>
+              ))}
             </div>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
-          {/* Active QR Pass */}
-          <Card className="lg:col-span-7">
-            <CardHeader className="border-b border-light-outline-variant pb-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <CardTitle className="text-lg">
-                    {mealType.charAt(0) + mealType.slice(1).toLowerCase()} Pass · {mealDate}
-                  </CardTitle>
-                  <CardDescription>{MEAL_TIMINGS_TEXT[mealType]}</CardDescription>
+        {/* 12-Column Split */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md lg:gap-gutter-lg items-start">
+          {/* Left 7 cols: Active QR Pass */}
+          <div className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+            <div className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-sm">
+              <div className="flex items-center gap-gutter-sm min-w-0">
+                <div className="w-10 h-10 rounded-full bg-light-primary-soft text-light-on-primary-soft flex items-center justify-center font-label text-label-lg shrink-0">
+                  {initials}
                 </div>
-                {passData && (
-                  <Badge variant={passData.pass.status === "SERVED" ? "secondary" : "success"}>
-                    {passData.pass.status}
-                  </Badge>
-                )}
+                <div className="flex flex-col min-w-0">
+                  <span className="font-headline text-headline-sm text-light-on-surface">
+                    {profile?.name ?? "Verified Student"}
+                  </span>
+                  <span className="font-body text-body-md text-light-on-surface-variant tabular-nums">
+                    {profile?.messId ?? "MESS ID"} · Room {profile?.roomNumber ?? "—"}
+                  </span>
+                </div>
               </div>
-            </CardHeader>
-
-            <CardContent className="space-y-4 pt-5">
-              {error && <Alert variant="warning">{error}</Alert>}
-
               {passData && (
-                <div className="flex flex-col items-center gap-4 rounded-xl border border-light-outline-variant bg-light-surface-subtle p-5">
-                  <div className="flex w-full items-center justify-between font-mono text-xs">
-                    <span className="font-semibold text-light-on-surface-variant">
-                      Code: {passData.pass.code.slice(0, 8).toUpperCase()}
+                <span
+                  className={`font-label text-label-md px-3 py-1 rounded-full shrink-0 ${
+                    passData.pass.status === "SERVED"
+                      ? "bg-light-surface-container text-light-on-surface"
+                      : "bg-light-success-container text-light-on-success-container"
+                  }`}
+                >
+                  {passData.pass.status}
+                </span>
+              )}
+            </div>
+
+            {error && <Alert variant="warning">{error}</Alert>}
+
+            {passData && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-gutter-lg p-gutter-md lg:p-gutter-lg rounded-md bg-light-surface-subtle border border-light-outline-variant">
+                <div className="relative p-3 lg:p-4 rounded-md bg-light-surface border border-light-outline-variant shadow-sm shrink-0">
+                  {qrImageUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={qrImageUrl}
+                      alt="Rotating one-time meal QR code"
+                      className="h-52 w-52 rounded"
+                    />
+                  ) : (
+                    <div className="h-52 w-52 flex items-center justify-center font-body text-body-md text-light-on-surface-variant">
+                      Generating QR...
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 flex flex-col gap-gutter-md min-w-0 w-full">
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-headline text-headline-md text-light-on-surface">
+                      {mealType.charAt(0) + mealType.slice(1).toLowerCase()} Pass
                     </span>
-                    <span className="font-semibold text-light-primary tabular-nums">
-                      Rotates in {secondsLeft}s
+                    <span className="font-body text-body-md text-light-on-surface-variant tabular-nums">
+                      {MEAL_TIMINGS_TEXT[mealType]}
                     </span>
                   </div>
 
-                  {/* Anti-screenshot progress bar */}
+                  <div className="grid grid-cols-2 gap-gutter-sm">
+                    <div className="p-gutter-sm rounded bg-light-surface border border-light-outline-variant flex flex-col">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Pass Token
+                      </span>
+                      <span className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                        {passData.pass.code.slice(0, 8).toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="p-gutter-sm rounded bg-light-surface border border-light-outline-variant flex flex-col">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Auto-Rotates In
+                      </span>
+                      <span className="font-mono text-mono-md text-light-primary tabular-nums">
+                        {secondsLeft}s
+                      </span>
+                    </div>
+                  </div>
+
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-light-surface-container">
                     <div
-                      className="h-full bg-light-primary transition-all duration-1000"
+                      className="h-full bg-light-primary-container transition-all duration-1000"
                       style={{ width: `${(secondsLeft / 30) * 100}%` }}
                     />
                   </div>
 
-                  {qrImageUrl && (
-                    <div className="rounded-xl border border-light-outline-variant bg-light-surface p-3 shadow-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={qrImageUrl}
-                        alt="Rotating one-time meal QR code"
-                        className="h-56 w-56 rounded-lg"
-                      />
-                    </div>
-                  )}
-
-                  <p className="font-mono text-xs font-semibold text-light-on-surface tabular-nums">
-                    {liveClock}
+                  <p className="font-mono text-xs text-light-on-surface-variant tabular-nums">
+                    IST Server Clock: {liveClock}
                   </p>
                 </div>
-              )}
+              </div>
+            )}
 
-              <Button onClick={fetchPass} className="w-full" disabled={loading}>
-                <RefreshCw className="h-4 w-4" />
-                {loading ? "Checking pass..." : "Load / Refresh Pass"}
-              </Button>
-            </CardContent>
-          </Card>
+            <button
+              type="button"
+              onClick={fetchPass}
+              disabled={loading}
+              className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container active:scale-[0.98] disabled:opacity-60"
+            >
+              <span
+                className={`material-symbols-outlined text-body-lg ${
+                  loading ? "animate-spin-icon" : ""
+                }`}
+                aria-hidden="true"
+              >
+                refresh
+              </span>
+              <span>{loading ? "Checking pass..." : "Refresh Pass Code"}</span>
+            </button>
+          </div>
 
-          {/* Right Guidelines Panel */}
-          <Card className="lg:col-span-5">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Utensils className="h-4 w-4 text-light-primary" />
-                Dining Counter Rules
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3 text-xs text-light-on-surface-variant">
-              <div className="rounded-lg border border-light-outline-variant bg-light-surface-subtle p-3">
-                <strong className="text-light-on-surface">One-Time Atomic Serve</strong>
-                <p className="mt-1">
-                  Once scanned at the counter, the pass locks immediately (`SERVED`) and cannot be
-                  reused at another device or queue.
+          {/* Right 5 cols: Today's Meal Access & Rules */}
+          <aside className="lg:col-span-5 flex flex-col gap-gutter-md">
+            <section className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+              <div className="flex items-center justify-between gap-gutter-sm">
+                <h2 className="font-headline text-headline-sm text-light-on-surface">
+                  Dining Counter Rules
+                </h2>
+                <span
+                  className="material-symbols-outlined text-body-lg text-light-primary"
+                  aria-hidden="true"
+                >
+                  gavel
+                </span>
+              </div>
+
+              <div className="p-gutter-sm rounded bg-light-surface-subtle border border-light-outline-variant">
+                <p className="font-label text-label-md text-light-on-surface">
+                  One-Time Atomic Serve
+                </p>
+                <p className="font-body text-body-md text-light-on-surface-variant mt-1">
+                  Once scanned at the counter, the pass locks immediately (SERVED) and cannot be
+                  reused at another counter.
                 </p>
               </div>
-              <div className="rounded-lg border border-light-outline-variant bg-light-surface-subtle p-3">
-                <strong className="text-light-on-surface">Anti-Screenshot Protection</strong>
-                <p className="mt-1">
-                  Tokens rotate every 30 seconds. Any captured screenshot older than 35 seconds is
-                  automatically rejected (`INVALID`).
+
+              <div className="p-gutter-sm rounded bg-light-surface-subtle border border-light-outline-variant">
+                <p className="font-label text-label-md text-light-on-surface">
+                  Anti-Screenshot Protection
+                </p>
+                <p className="font-body text-body-md text-light-on-surface-variant mt-1">
+                  Tokens rotate every 30 seconds synced to server IST time. Screenshots older than
+                  35 seconds are automatically rejected.
                 </p>
               </div>
-              <div className="flex items-start gap-2 pt-1">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-light-primary" />
-                <span>
-                  No personal PII (email, phone, USN) is stored inside the QR code payload — only a
+
+              <div className="flex items-start gap-gutter-xs text-light-on-surface-variant pt-1">
+                <span
+                  className="material-symbols-outlined text-body-md text-light-primary"
+                  aria-hidden="true"
+                >
+                  info
+                </span>
+                <span className="font-body text-body-md">
+                  No personal PII (email, phone, USN) is embedded in the QR payload — only a
                   rotating HMAC signature.
                 </span>
               </div>
-            </CardContent>
-          </Card>
-        </div>
+            </section>
+          </aside>
+        </section>
       </div>
     </StudentShell>
   );

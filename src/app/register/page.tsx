@@ -357,24 +357,43 @@ export default function RegisterPage() {
           {/* Title & Step Progress */}
           <section className="max-w-2xl w-full lg:mx-auto flex flex-col lg:items-center lg:text-center gap-gutter-xs lg:gap-gutter-sm">
             <h1
+              key={step}
               data-component-id="typography-display"
               data-component-type="typography"
               data-component-variant="display"
               data-design-text-token="display-lg"
               className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance"
             >
-              <span className="mm-word" style={{ ["--mm-i" as string]: 0 }}>
-                Student
-              </span>{" "}
-              <span className="mm-word-accent-stagger" style={{ ["--mm-i" as string]: 1 }}>
-                Registration
-              </span>
+              {step === 2 ? (
+                <>
+                  <span className="mm-word" style={{ ["--mm-i" as string]: 0 }}>
+                    Verify
+                  </span>{" "}
+                  <span className="mm-word" style={{ ["--mm-i" as string]: 1 }}>
+                    Student
+                  </span>{" "}
+                  <span className="mm-word-accent-stagger" style={{ ["--mm-i" as string]: 2 }}>
+                    Email
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="mm-word" style={{ ["--mm-i" as string]: 0 }}>
+                    Student
+                  </span>{" "}
+                  <span className="mm-word-accent-stagger" style={{ ["--mm-i" as string]: 1 }}>
+                    Registration
+                  </span>
+                </>
+              )}
             </h1>
             <p
               data-design-text-token="body-lg"
               className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose text-pretty mm-subtitle-glide"
             >
-              Verify your hostel details and student email to activate your MessMate QR pass.
+              {step === 2
+                ? "Enter the 6-digit verification code sent to your hostel student email address."
+                : "Verify your hostel details and student email to activate your MessMate QR pass."}
             </p>
           </section>
 
@@ -393,8 +412,13 @@ export default function RegisterPage() {
                       : "bg-light-surface-subtle text-light-on-surface-variant"
                   }`}
                 >
-                  <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                    badge
+                  <span
+                    className={`material-symbols-outlined text-body-md ${
+                      step === 2 ? "text-light-success" : ""
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {step === 2 ? "check_circle" : "badge"}
                   </span>
                   <span className="lg:hidden">1. Details</span>
                   <span className="hidden lg:inline">1. Student Details</span>

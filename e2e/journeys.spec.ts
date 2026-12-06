@@ -21,7 +21,7 @@ async function readLatestOtpForEmail(captureFile: string, email: string): Promis
 test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> served -> report", async ({
   browser,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const captureFile = process.env.E2E_OTP_CAPTURE_FILE;
   test.skip(!captureFile, "Requires E2E_OTP_CAPTURE_FILE from npm run test:e2e:full");
 

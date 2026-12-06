@@ -20,7 +20,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { MessMateBackdrop } from "@/components/layout/messmate-backdrop";
+import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import { Button } from "@/components/ui/button";
 
 const ADMIN_NAV_ITEMS = [
@@ -55,8 +55,8 @@ export function AdminShell({
   };
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface-subtle text-light-on-surface">
-      <MessMateBackdrop />
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface text-light-on-surface">
+      <StitchBackdropLayer mobileBg="/images/admin-bg.png" desktopBg="/images/admin-bg.png" />
 
       {/* Mobile Drawer */}
       {drawerOpen && (

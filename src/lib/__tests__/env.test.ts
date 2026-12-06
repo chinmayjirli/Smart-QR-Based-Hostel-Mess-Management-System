@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   assertDemoSeedAllowed,
   isDemoMode,
-  isDemoOtpHelperEnabled,
   isDemoSeedAllowed,
   validateStartupEnv,
 } from "@/lib/env";
@@ -97,9 +96,5 @@ describe("startup environment validation", () => {
         DEMO_DATABASE: "true",
       })
     ).toThrow(/production/i);
-
-    expect(isDemoOtpHelperEnabled({ NODE_ENV: "development", DEMO_MODE: "true" })).toBe(true);
-    expect(isDemoOtpHelperEnabled({ NODE_ENV: "development", DEMO_MODE: "false" })).toBe(false);
-    expect(isDemoOtpHelperEnabled({ NODE_ENV: "production", DEMO_MODE: "true" })).toBe(false);
   });
 });

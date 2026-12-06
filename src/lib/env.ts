@@ -29,12 +29,6 @@ export function isDemoMode(env: Record<string, string | undefined> = process.env
   return env.NODE_ENV !== "production" && env.DEMO_MODE === "true";
 }
 
-export function isDemoOtpHelperEnabled(
-  env: Record<string, string | undefined> = process.env
-): boolean {
-  return env.NODE_ENV !== "production" && isDemoMode(env);
-}
-
 export function isDemoSeedAllowed(env: Record<string, string | undefined> = process.env): boolean {
   return env.NODE_ENV !== "production" && env.DEMO_MODE === "true" && env.DEMO_DATABASE === "true";
 }

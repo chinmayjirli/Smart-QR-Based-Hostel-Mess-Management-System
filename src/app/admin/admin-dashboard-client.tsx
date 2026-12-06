@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PaymentMode, PlanType } from "@prisma/client";
 import { RefreshCw } from "lucide-react";
-import { DemoOtpCard } from "@/components/admin/demo-otp-card";
 import { AdminShell, type AdminRuntimeStatus } from "@/components/layout/admin-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -66,11 +65,7 @@ interface DashboardSummaryDto {
   }>;
 }
 
-export default function AdminApprovalQueuePage({
-  showDemoOtpHelper = false,
-}: {
-  showDemoOtpHelper?: boolean;
-}) {
+export default function AdminApprovalQueuePage() {
   const router = useRouter();
   const [students, setStudents] = useState<PendingStudentItem[]>([]);
   const [plans, setPlans] = useState<PlanRecord[]>([]);
@@ -291,8 +286,6 @@ export default function AdminApprovalQueuePage({
             </Button>
           </div>
         </header>
-
-        {showDemoOtpHelper && process.env.NODE_ENV !== "production" && <DemoOtpCard />}
 
         {dashboard && (
           <>

@@ -59,7 +59,6 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   await adminPage.waitForURL("**/admin");
   await expect(adminPage.getByTestId("demo-mode-banner")).toBeVisible({ timeout: 10000 });
-  await expect(adminPage.getByTestId("demo-otp-helper")).toBeVisible({ timeout: 10000 });
   await expect(adminPage.getByText(/^Live · /)).toBeVisible({ timeout: 10000 });
   await expect(adminPage.getByText("E2E Test Student")).toHaveCount(0);
 
@@ -102,14 +101,11 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     studentPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your OTP is \d{6}/i)
   ).toBeVisible();
 
-  // Check admin sees live notification toast, unread badge, Demo OTP entry, and new pending student immediately
+  // Check admin sees live notification toast, unread badge, and new pending student immediately
   await expect(adminPage.getByText(/New registration: E2E Test Student/i).first()).toBeVisible({
     timeout: 10000,
   });
   await expect(adminPage.getByTestId("admin-unread-badge")).toBeVisible({ timeout: 10000 });
-  await expect(adminPage.getByTestId("demo-otp-helper").getByText(studentEmail)).toBeVisible({
-    timeout: 10000,
-  });
   await expect(adminPage.getByText("E2E Test Student").first()).toBeVisible({ timeout: 10000 });
 
   const regOtp = await readLatestOtpForEmail(captureFile!, studentEmail);

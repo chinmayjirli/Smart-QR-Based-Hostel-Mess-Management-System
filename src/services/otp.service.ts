@@ -7,8 +7,8 @@ import {
   type SendEmailInput,
   type SendEmailResult,
 } from "@/lib/email";
-import { isDemoMode, isDemoOtpHelperEnabled } from "@/lib/env";
-import { BadRequestError, NotFoundError, TooManyRequestsError } from "@/lib/errors";
+import { isDemoMode } from "@/lib/env";
+import { BadRequestError, TooManyRequestsError } from "@/lib/errors";
 import { generateNumericOtp, sha256Hex, timingSafeEqualStr } from "@/lib/security/crypto";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { otpRepository } from "@/repositories/otp.repository";
@@ -102,7 +102,6 @@ export async function issueOtp(
     email: normalizedEmail,
     purpose: input.purpose,
     codeHash,
-    demoPlainCode: isDemoOtpHelperEnabled() ? code : null,
     expiresAt,
     maxAttempts: OTP_MAX_ATTEMPTS,
   });
@@ -113,26 +112,6 @@ export async function issueOtp(
     ...(process.env.NODE_ENV === "test" ? { devCode: code } : {}),
     ...(isDemoMode() && sendResult.provider === "console" ? { demoOtpCode: code } : {}),
   };
-}
-
-export async function getLatestDemoOtps(
-  limit = 5,
-  otpRepo: Pick<typeof otpRepository, "listLatestDemoOtps"> = otpRepository,
-  env: Record<string, string | undefined> = process.env
-) {
-  if (!isDemoOtpHelperEnabled(env)) {
-    throw new NotFoundError("Demo OTP helper is disabled.");
-  }
-  const rows = await otpRepo.listLatestDemoOtps(limit);
-  return rows.map((r) => ({
-    id: r.id,
-    email: r.email,
-    purpose: r.purpose,
-    code: r.demoPlainCode ?? "",
-    createdAt: r.createdAt.toISOString(),
-    expiresAt: r.expiresAt.toISOString(),
-    consumed: r.consumedAt !== null,
-  }));
 }
 
 export async function verifyOtp(

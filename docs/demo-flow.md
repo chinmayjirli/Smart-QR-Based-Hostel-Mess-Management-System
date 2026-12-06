@@ -9,9 +9,9 @@ This checklist prepares and runs a live 50-student demonstration with real-time 
 Verify these items in `.env.local` (never commit `.env.local`):
 
 - [ ] `DATABASE_URL` and `DIRECT_URL` point to your **demo** PostgreSQL database (never production).
-- [ ] `DEMO_MODE="true"` (enables `DEMO MODE` banner, `5s` admin/pending live polling, relaxed cut-off/next-day timing rules for walkthroughs, and non-production `Demo OTP Helper` card).
+- [ ] `DEMO_MODE="true"` (enables `DEMO MODE` banner, `5s` admin/pending live polling, and relaxed cut-off/next-day timing rules for walkthroughs).
 - [ ] `DEMO_DATABASE="true"` (safety flag required by `npm run demo:reset` and `npm run demo:seed`; never set in production).
-- [ ] `NODE_ENV="development"` (or non-production staging — `demo:seed` / `demo:reset` and the Demo OTP Helper refuse to run when `NODE_ENV="production"`).
+- [ ] `NODE_ENV="development"` (or non-production staging — `demo:seed` / `demo:reset` refuse to run when `NODE_ENV="production"`).
 - [ ] Email check (if sending live OTPs via Gmail instead of `EMAIL_DRIVER="console"`):
   ```bash
   npm run email:test -- your-test-recipient@gmail.com
@@ -53,12 +53,12 @@ npm run dev
 ### Step A — Admin Sign-In (Window A)
 
 1. Open `/admin/login`. Click **Fill Demo Admin** (or enter credentials from `demo-credentials.local.md`) and submit **Send Login OTP**.
-2. Read the 6-digit OTP from the inbox (or terminal log / `Demo OTP Helper` once signed in) and sign in to `/admin`.
+2. Read the 6-digit OTP from email (or terminal log if `EMAIL_DRIVER="console"`) and sign in to `/admin`.
 3. Point out:
    - Subtle amber `DEMO MODE` bar at the top confirming 5s polling & relaxed timing locks.
    - Sidebar **API & DB Health** pill (`Connected`, server IST timestamp) and header **Live** status pill with server IST time.
    - **Pending Approvals (`3`)** in the header & sidebar, including the `> 24h` waiting highlight on the oldest seeded registration (`Raghavendra Rao` / first old submission).
-   - **Today's Prep Snapshot** (Breakfast, Lunch, Dinner) computed from live DB cancellations & guest bookings, plus **Subscriptions Expiring <= 5 Days** and **Demo OTP Helper (Latest 5)**.
+   - **Today's Prep Snapshot** (Breakfast, Lunch, Dinner) computed from live DB cancellations & guest bookings, plus **Subscriptions Expiring <= 5 Days**.
 
 ### Step B — Live Student Registration (Window B -> Window A Real Time)
 
@@ -68,7 +68,7 @@ npm run dev
    - Eye icon toggles password visibility cleanly without submitting.
    - No re-enter email or upfront meal plan field.
 3. Submit **Register & Send Email OTP**:
-   - **Immediately in Window A (`/admin`)**, within `<= 5 seconds`, observe the toast (`New registration: <Name>`), unread bell badge increment, Pending Approvals counter (`3 -> 4`), the new student at the **top** of the pending queue, and the registration OTP inside **Demo OTP Helper (Latest 5)**.
+   - **Immediately in Window A (`/admin`)**, within `<= 5 seconds`, observe the toast (`New registration: <Name>`), unread bell badge increment, Pending Approvals counter (`3 -> 4`), and the new student at the **top** of the pending queue.
 4. Enter the 6-digit OTP in Window B (demonstrating **Change email** if asked) -> automatically signs in and lands on `/pending` (**Waiting for admin approval**).
 
 ### Step C — Admin Approval -> Automatic Student Dashboard

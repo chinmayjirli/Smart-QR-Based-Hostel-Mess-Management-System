@@ -415,11 +415,7 @@ export async function seedDemoDataset(
       { turnstile: { verify: async () => true } }
     );
 
-    const latestOtp = await prisma.otpCode.findFirst({
-      where: { email: spec.email },
-      orderBy: { createdAt: "desc" },
-    });
-    const code = latestOtp?.demoPlainCode;
+    const code = reg.demoOtpCode;
     if (code) {
       await verifyRegistrationOtp({
         email: spec.email,

@@ -1,7 +1,7 @@
 # MessMate — Project Status
 
 **Branch:** `main`
-**Database Schema:** Migrations `0001_init` through `0005_demo_otp_helper` applied.
+**Database Schema:** Migrations `0001_init` through `0006_remove_demo_otp_helper` applied.
 
 ## Completed Milestones
 
@@ -21,5 +21,5 @@
 
 4. **Real 50-Student Demo Dataset, Truthful Status & Admin Sidebar Verification**:
    - Implemented deterministic service-backed `npm run demo:reset`, `npm run demo:seed`, and `npm run demo:verify` (`Clock` injection, 50 realistic demo students with 30-day history & 14-day future menus, reserved-domain email suppression).
-   - Added non-production `DEMO_MODE` banner (`5s` live polling on admin & pending screens), admin-only `Demo OTP Helper (Latest 5)` (`GET /api/admin/demo-otps` -> 404 outside `DEMO_MODE` or in production), newest-first pending queue ordering, DB-driven cancellation & expiry metrics on `/admin`, truthful `Live`/`Reconnecting` & DB health pills, fixed invalid HTML placeholder PNGs in `public/images/`, fixed subtitle word spacing, and added `/admin/students` pagination (`15/page`).
+   - Added non-production `DEMO_MODE` banner (`5s` live polling on admin & pending screens), newest-first pending queue ordering, DB-driven cancellation & expiry metrics on `/admin`, truthful `Live`/`Reconnecting` & DB health pills, fixed invalid HTML placeholder PNGs in `public/images/`, fixed subtitle word spacing, and added `/admin/students` pagination (`15/page`).
    - **Admin Sidebar Route Inventory (12 / 12 Present & Verified)**: All 12 navigation items in `ADMIN_NAV_ITEMS` (`/admin`, `/admin/scanner`, `/admin/counts`, `/admin/reports`, `/admin/ai-helper`, `/admin/menu`, `/admin/students`, `/admin/refunds`, `/admin/complaints`, `/admin/settings`, `/admin/admins`, `/admin/audit-log`) exist and were verified in headless Chromium against the 50-student seeded database with zero console errors, zero page errors, and zero broken images (`0` missing pages).

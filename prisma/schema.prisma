@@ -439,7 +439,6 @@ model OtpCode {
   email         String
   purpose       OtpPurpose
   codeHash      String     @map("code_hash")
-  demoPlainCode String?    @map("demo_plain_code")
   attempts      Int        @default(0)
   maxAttempts   Int        @default(3) @map("max_attempts")
   expiresAt     DateTime   @map("expires_at")

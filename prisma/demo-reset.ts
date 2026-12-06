@@ -27,12 +27,13 @@ export async function resetDemoDatabase(
       "menu_templates",
       "menu_items",
       "recipes_cache",
+      "audit_log",
       "subscriptions",
       "student_profiles"
     RESTART IDENTITY CASCADE;
   `);
 
-  // Keep ADMIN accounts, plans, meal_settings, terms, and append-only audit_log intact.
+  // Keep ADMIN accounts, plans, meal_settings, and terms intact.
   await prisma.$executeRawUnsafe(`DELETE FROM "users" WHERE "role" = 'STUDENT';`);
   await prisma.$executeRawUnsafe(`ALTER SEQUENCE "mess_id_seq" RESTART WITH 1;`);
 }
@@ -42,7 +43,7 @@ async function main() {
   const prisma = new PrismaClient();
   try {
     await resetDemoDatabase(prisma, process.env);
-    console.info("Demo reset complete (preserved admins, plans, settings, terms, and audit_log).");
+    console.info("Demo reset complete (preserved admins, plans, settings, and terms).");
   } finally {
     await prisma.$disconnect();
   }

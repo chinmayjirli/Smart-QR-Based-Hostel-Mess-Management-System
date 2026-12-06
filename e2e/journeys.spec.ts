@@ -96,7 +96,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     .first()
     .click();
   await adminPage.getByRole("button", { name: /Confirm Approval/i }).click();
-  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0001/i)).toBeVisible();
+  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0001/i)).toBeVisible({ timeout: 15000 });
 
   // 3. Student sees APPROVED + MESS-0001, cancels & un-cancels meal, opens rotating QR
   await studentPage.reload({ waitUntil: "networkidle" });

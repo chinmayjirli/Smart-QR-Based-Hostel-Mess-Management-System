@@ -2,6 +2,84 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: "Radio Canada Big";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/stitch-1.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Radio Canada Big";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/stitch-1.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Radio Canada Big";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/stitch-1.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Red Hat Text";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/stitch-2.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Red Hat Text";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/stitch-2.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Source Code Pro";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/stitch-3.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Material Symbols Outlined";
+  font-style: normal;
+  font-weight: 100 700;
+  font-display: block;
+  src: url("/fonts/stitch-4.woff2") format("woff2");
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 24px;
+  line-height: 1 !important;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  vertical-align: middle;
+  -webkit-font-feature-settings: "liga";
+  font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+}
+
 @layer base {
   :root {
     --font-display: "Red Hat Text", "Segoe UI", system-ui, -apple-system, sans-serif;
@@ -190,6 +268,118 @@
   animation: mmAccentInk 3.8s ease-in-out infinite;
 }
 
+@keyframes mmWordPop {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) rotate(1.5deg);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) rotate(-0.4deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+}
+
+@keyframes mmHeadlineSlide {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mmSubtitleGlide {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mmBrandSettle {
+  0% {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes spinIcon {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-surface-enter {
+  animation: mmCardRise 260ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+.animate-spin-icon {
+  animation: spinIcon 700ms linear infinite;
+}
+
+.rotating-text {
+  transition:
+    transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rotating-text.is-exiting {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+
+.rotating-text.is-entering {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+.page-transitioning {
+  opacity: 0.72;
+  transform: scale(0.992);
+  transition:
+    opacity 220ms cubic-bezier(0.2, 0, 0, 1),
+    transform 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.mm-word {
+  display: inline-block;
+  animation: mmWordPop 580ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--mm-i, 0) * 65ms) both;
+  will-change: transform, opacity;
+}
+
+.mm-word-accent-stagger {
+  display: inline-block;
+  animation:
+    mmWordPop 580ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--mm-i, 0) * 65ms) both,
+    mmAccentInk 3.8s ease-in-out calc(var(--mm-i, 0) * 65ms + 650ms) infinite;
+  will-change: transform, opacity;
+}
+
+.mm-subtitle-glide {
+  animation: mmSubtitleGlide 520ms cubic-bezier(0.22, 1, 0.36, 1) 240ms both;
+}
+
+.mm-headline-slide {
+  animation: mmHeadlineSlide 480ms cubic-bezier(0.22, 1, 0.36, 1) 140ms both;
+}
+
+.mm-brand-settle {
+  animation: mmBrandSettle 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-float-a,
   .mm-float-b,
@@ -201,7 +391,14 @@
   .animate-live-ring,
   .mm-scan-beam,
   .animate-quote-bar,
-  .mm-word-accent {
+  .mm-word-accent,
+  .mm-word,
+  .mm-word-accent-stagger,
+  .mm-subtitle-glide,
+  .mm-headline-slide,
+  .mm-brand-settle,
+  .animate-surface-enter,
+  .animate-spin-icon {
     animation: none !important;
   }
 }

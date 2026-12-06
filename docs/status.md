@@ -1,7 +1,7 @@
 # MessMate — Project Status
 
 **Branch:** `main`
-**Database Schema:** Migrations `0001_init` through `0004_reg_notifications_settings` applied.
+**Database Schema:** Migrations `0001_init` through `0005_demo_otp_helper` applied.
 
 ## Completed Milestones
 
@@ -15,6 +15,11 @@
 3. **Registration Streamlining, Live Admin Notifications, Pending Auto-Dashboard & Route Guards**:
    - `/register` streamlined (no re-enter email or meal plan selection), password eye toggle (`PasswordInput`) on all auth/reset pages, domain typo hint (`getEmailTypoSuggestion`), OTP step `"Change email"` draft correction flow, and silent Turnstile dev bypass.
    - Admin approval plan selector defaulting from `meal_settings.default_plan_type` (`MONTHLY` / `DAILY`), optional `email_admin_on_new_reg` toggle in `/admin/settings`.
-   - `/pending` waiting screen (`GET /api/student/status`, 10s visibility-aware polling) with automatic transition to `/dashboard` once approved, plus student in-app notifications on approval/rejection.
-   - In-app notifications (`GET/POST /api/admin/notifications`) + `AdminShell` bell dropdown, `"Mark all as read"`, title/sidebar pending badges, and 15s polling queue refresh.
+   - `/pending` waiting screen (`GET /api/student/status`, visibility-aware polling) with automatic transition to `/dashboard` once approved, plus student in-app notifications on approval/rejection.
+   - In-app notifications (`GET/POST /api/admin/notifications`) + `AdminShell` bell dropdown, `"Mark all as read"`, title/sidebar pending badges, and polling queue refresh.
    - Server-side DB-verified route guards across all auth, student, and admin layouts plus signed-in `/` Welcome CTA swap (`"Open dashboard"` + `"Sign out"`).
+
+4. **Real 50-Student Demo Dataset, Truthful Status & Admin Sidebar Verification**:
+   - Implemented deterministic service-backed `npm run demo:reset`, `npm run demo:seed`, and `npm run demo:verify` (`Clock` injection, 50 realistic demo students with 30-day history & 14-day future menus, reserved-domain email suppression).
+   - Added non-production `DEMO_MODE` banner (`5s` live polling on admin & pending screens), admin-only `Demo OTP Helper (Latest 5)` (`GET /api/admin/demo-otps` -> 404 outside `DEMO_MODE` or in production), newest-first pending queue ordering, DB-driven cancellation & expiry metrics on `/admin`, truthful `Live`/`Reconnecting` & DB health pills, fixed invalid HTML placeholder PNGs in `public/images/`, fixed subtitle word spacing, and added `/admin/students` pagination (`15/page`).
+   - **Admin Sidebar Route Inventory (12 / 12 Present & Verified)**: All 12 navigation items in `ADMIN_NAV_ITEMS` (`/admin`, `/admin/scanner`, `/admin/counts`, `/admin/reports`, `/admin/ai-helper`, `/admin/menu`, `/admin/students`, `/admin/refunds`, `/admin/complaints`, `/admin/settings`, `/admin/admins`, `/admin/audit-log`) exist and were verified in headless Chromium against the 50-student seeded database with zero console errors, zero page errors, and zero broken images (`0` missing pages).

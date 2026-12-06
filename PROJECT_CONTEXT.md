@@ -44,3 +44,10 @@ Quick architectural & feature reference for onboarding, approval, notifications,
 - `src/middleware.ts` enforces baseline cookie presence + security headers without DB queries.
 - Authoritative DB state checks live in `src/lib/auth/route-guard.ts` (`resolveUserHomeRoute`, `getRouteGuardRedirect`) and `src/lib/auth/server-guard.ts` (`enforceRouteAccess`, `makeGuardedLayout`), wired into all auth, student, and admin route layouts.
 - **Rule**: A signed-in browser must explicitly **Sign out** (calling `POST /api/auth/logout` and navigating to `/`) before visiting `/login`, `/register`, `/reset-password`, or `/admin/login`. Welcome (`/` via `WelcomeHero`) swaps `"Registration"` / `"Login"` for `"Open dashboard"` + `"Sign out"` while signed in.
+
+## 6. Demo Dataset, Safety Guards & Live Operations (`DEMO_MODE`)
+
+- **Seed / Reset / Verify CLI (`prisma/demo-seed.ts`, `prisma/demo-reset.ts`, `prisma/demo-verify.ts`)**: Run via `npm run demo:reset`, `npm run demo:seed`, `npm run demo:verify`. Protected by `DEMO_MODE="true"`, `DEMO_DATABASE="true"`, and `NODE_ENV !== "production"`. Seeds 50 Indian hostel students, 30 days of realistic meal/guest/refund/complaint/rating/audit history through the real service layer with an injectable `Clock` (`src/lib/time/clock.ts`), and 14 days of future North Karnataka menus.
+- **Reserved Email Domains (`src/lib/email/config.ts`)**: `sendEmail()` skips SMTP delivery for `.example.com`, `.example.org`, `.example.net`, `.test`, `.invalid`, and `.example`.
+- **Demo Mode UI & OTP Helper**: When `DEMO_MODE=true` (non-production), `DemoModeBanner` renders across shells, polling shortens to `5s`, `/pending` and `/admin` queue refresh live, and `/admin` renders `DemoOtpCard` backed by `GET /api/admin/demo-otps` (strictly `404` when `DEMO_MODE` is false or `NODE_ENV === "production"`).
+- **Truthful Health & DB Metrics**: `AdminShell` displays live DB connectivity from `/api/health` (`Connected` / `DB issue` / `Unreachable`), poll health (`Live · <IST>` / `Reconnecting`), newest-first pending approvals, and DB-driven today cancellation & expiring-within-5-days counts. See `docs/demo-flow.md` and `docs/demo-accounts.md`.

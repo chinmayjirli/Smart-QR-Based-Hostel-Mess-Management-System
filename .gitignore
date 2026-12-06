@@ -39,6 +39,8 @@ next-env.d.ts
 # Local dev photo fallback storage & temp integration test DB
 /.local-storage
 /.tmp-pg-test
+/demo-assets
+demo-credentials.local.md
 
 # OS
 .DS_Store

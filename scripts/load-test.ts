@@ -85,6 +85,7 @@ async function main() {
       SESSION_SECRET: secret,
       PHONE_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       DEMO_MODE: "true",
+      DEMO_DATABASE: "true",
     };
 
     execSync("npx prisma migrate deploy", { stdio: "inherit", env });

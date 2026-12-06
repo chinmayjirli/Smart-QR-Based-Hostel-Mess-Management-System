@@ -52,18 +52,19 @@ async function main() {
       SESSION_SECRET: "e2e-test-session-secret-0123456789abcdef0123456789abcdef",
       PHONE_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
       DEMO_MODE: "true",
+      DEMO_DATABASE: "true",
       EMAIL_DRIVER: "console",
       E2E_OTP_CAPTURE_FILE: otpCaptureFile,
       NEXT_PUBLIC_PENDING_POLL_MS: "500",
       NEXT_PUBLIC_ADMIN_POLL_MS: "2000",
       ADMIN_SEED_EMAIL: "admin@example.edu",
       ADMIN_SEED_PASSWORD: "ChangeMeStrongPass123!",
-      PLAYWRIGHT_BASE_URL: `http://127.0.0.1:${port}`,
+      PLAYWRIGHT_BASE_URL: `http://localhost:${port}`,
       PLAYWRIGHT_SKIP_SERVER: "1",
     };
 
     execSync("npx prisma migrate deploy", { stdio: "inherit", env });
-    execSync("npm run db:seed", { stdio: "inherit", env });
+    execSync("npm run demo:seed -- --skip-photos", { stdio: "inherit", env });
 
     serverProc = spawn("npx", ["next", "dev", "-p", String(port)], {
       stdio: "inherit",
@@ -71,7 +72,7 @@ async function main() {
       env: { ...env, NODE_ENV: "development" },
     });
 
-    await waitForServer(`http://127.0.0.1:${port}/api/health`);
+    await waitForServer(`http://localhost:${port}/api/health`);
     execSync("npx playwright test", { stdio: "inherit", env });
   } finally {
     if (serverProc?.pid) {

@@ -20,11 +20,16 @@ interface DemoOtpEntry {
 export function DemoOtpCard() {
   const [otps, setOtps] = useState<DemoOtpEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [available, setAvailable] = useState(true);
 
   const loadOtps = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/admin/demo-otps", { cache: "no-store" });
+      if (res.status === 404) {
+        setAvailable(false);
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as { otps?: DemoOtpEntry[] };
       setOtps(json.otps ?? []);
@@ -36,6 +41,7 @@ export function DemoOtpCard() {
   }, []);
 
   useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
     void loadOtps();
     const onRefresh = () => {
       void loadOtps();
@@ -44,7 +50,7 @@ export function DemoOtpCard() {
     return () => window.removeEventListener("messmate:admin-queue-refresh", onRefresh);
   }, [loadOtps]);
 
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" || !available) {
     return null;
   }
 

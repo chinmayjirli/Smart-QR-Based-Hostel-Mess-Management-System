@@ -40,7 +40,30 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     p.on("pageerror", (e) => errors.push(e.message));
   }
 
-  // 1. Student Registration + Photo Upload + Email OTP
+  // 1. Admin signs in first and keeps /admin open to observe live registration polling
+  await adminPage.goto("/admin/login", { waitUntil: "load" });
+  await adminPage
+    .getByRole("button", { name: /Fill Demo Admin/i })
+    .waitFor({ state: "visible", timeout: 20000 });
+  await adminPage.getByLabel(/Admin Email/i).fill(adminEmail);
+  await adminPage.getByLabel(/^Password/i).fill(adminPassword);
+  await adminPage.getByRole("button", { name: /Send Login OTP/i }).click();
+
+  await expect(adminPage.getByLabel(/6-Digit Admin OTP/i)).toBeVisible({ timeout: 15000 });
+  await expect(
+    adminPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your login OTP is \d{6}/i)
+  ).toBeVisible();
+  const adminOtp = await readLatestOtpForEmail(captureFile!, adminEmail);
+  await adminPage.getByLabel(/6-Digit Admin OTP/i).fill(adminOtp);
+  await adminPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();
+
+  await adminPage.waitForURL("**/admin");
+  await expect(adminPage.getByTestId("demo-mode-banner")).toBeVisible({ timeout: 10000 });
+  await expect(adminPage.getByTestId("demo-otp-helper")).toBeVisible({ timeout: 10000 });
+  await expect(adminPage.getByText(/^Live · /)).toBeVisible({ timeout: 10000 });
+  await expect(adminPage.getByText("E2E Test Student")).toHaveCount(0);
+
+  // 2. Student Registration + Photo Upload + Email OTP in separate browser context
   const photoBuffer = await sharp({
     create: { width: 200, height: 200, channels: 3, background: { r: 29, g: 133, b: 95 } },
   })
@@ -78,6 +101,17 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await expect(
     studentPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your OTP is \d{6}/i)
   ).toBeVisible();
+
+  // Check admin sees live notification toast, unread badge, Demo OTP entry, and new pending student immediately
+  await expect(adminPage.getByText(/New registration: E2E Test Student/i).first()).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(adminPage.getByTestId("admin-unread-badge")).toBeVisible({ timeout: 10000 });
+  await expect(adminPage.getByTestId("demo-otp-helper").getByText(studentEmail)).toBeVisible({
+    timeout: 10000,
+  });
+  await expect(adminPage.getByText("E2E Test Student").first()).toBeVisible({ timeout: 10000 });
+
   const regOtp = await readLatestOtpForEmail(captureFile!, studentEmail);
   await studentPage.getByLabel(/6-Digit Email OTP/i).fill(regOtp);
   await studentPage.getByRole("button", { name: /Verify Email & Continue/i }).click();
@@ -85,39 +119,25 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await studentPage.waitForURL("**/pending");
   await expect(studentPage.getByText(/Waiting for admin approval/i).first()).toBeVisible();
 
-  // 2. Admin Login (Password + Mandatory OTP) -> Sees notification bell & approves student
-  await adminPage.goto("/admin/login", { waitUntil: "networkidle" });
-  await adminPage.getByLabel(/Admin Email/i).fill(adminEmail);
-  await adminPage.getByLabel(/^Password/i).fill(adminPassword);
-  await adminPage.getByRole("button", { name: /Send Login OTP/i }).click();
+  // 3. Admin inspects bell dropdown, clears unread notifications, and approves live student
+  await adminPage.bringToFront();
 
-  await expect(adminPage.getByLabel(/6-Digit Admin OTP/i)).toBeVisible({ timeout: 15000 });
-  await expect(
-    adminPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your login OTP is \d{6}/i)
-  ).toBeVisible();
-  const adminOtp = await readLatestOtpForEmail(captureFile!, adminEmail);
-  await adminPage.getByLabel(/6-Digit Admin OTP/i).fill(adminOtp);
-  await adminPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();
-
-  await adminPage.waitForURL("**/admin");
-  await expect(adminPage.getByTestId("admin-unread-badge")).toBeVisible({ timeout: 10000 });
   await adminPage.getByRole("button", { name: "Notifications" }).click();
   await expect(adminPage.getByText(/New registration request/i).first()).toBeVisible();
   await adminPage.getByRole("button", { name: /Mark all as read/i }).click();
   await adminPage.getByRole("button", { name: "Notifications" }).click();
 
-  await expect(adminPage.getByText("E2E Test Student")).toBeVisible();
   await adminPage
     .getByRole("button", { name: /^Approve$/i })
     .first()
     .click();
   await adminPage.getByRole("button", { name: /Confirm Approval/i }).click();
-  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0001/i)).toBeVisible({ timeout: 15000 });
+  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0046/i)).toBeVisible({ timeout: 15000 });
 
-  // 3. Student's /pending page automatically transitions to /dashboard without manual reload
+  // 4. Student's /pending page automatically transitions to /dashboard without manual reload
   await studentPage.bringToFront();
   await studentPage.waitForURL("**/dashboard", { timeout: 15000 });
-  await expect(studentPage.getByText("MESS-0001", { exact: true }).first()).toBeVisible({
+  await expect(studentPage.getByText("MESS-0046", { exact: true }).first()).toBeVisible({
     timeout: 10000,
   });
 
@@ -186,7 +206,13 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     await expect(adminPage.getByText("ALREADY_SERVED", { exact: true })).toBeVisible();
   }
 
-  // 5. Admin Reports loads cleanly with 6m/12m options and export links
+  // 5. Admin Reports and Student pagination load cleanly with seeded data
+  await adminPage.goto("/admin/students");
+  await expect(adminPage.getByText(/51 Shown/i)).toBeVisible({ timeout: 15000 });
+  await expect(adminPage.getByText(/Page 1 of 4/i)).toBeVisible();
+  await adminPage.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(adminPage.getByText(/Page 2 of 4/i)).toBeVisible();
+
   await adminPage.goto("/admin/reports");
   await expect(adminPage.getByRole("heading", { name: /Mess Analytics & Reports/i })).toBeVisible({
     timeout: 15000,

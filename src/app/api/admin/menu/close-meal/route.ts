@@ -6,6 +6,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { closeMealSchema } from "@/lib/validation/phase2";
 import { closeMealForAll } from "@/services/cancellation.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireAuth(Role.ADMIN);

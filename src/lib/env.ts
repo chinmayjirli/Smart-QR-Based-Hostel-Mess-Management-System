@@ -1,3 +1,5 @@
+import { resolveEmailDriver, validateGmailEnv } from "@/lib/email/config";
+
 const TEST_SESSION_SECRET = "test-only-session-secret-0123456789abcdef0123456789abcdef01234567";
 const TEST_PHONE_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -83,8 +85,6 @@ export function validateStartupEnv(env: NodeJS.ProcessEnv = process.env): void {
       "SUPABASE_URL",
       "SUPABASE_SERVICE_ROLE_KEY",
       "SUPABASE_STORAGE_BUCKET",
-      "BREVO_API_KEY",
-      "BREVO_SENDER_EMAIL",
       "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
       "TURNSTILE_SECRET_KEY",
       "CRON_SECRET",
@@ -95,6 +95,15 @@ export function validateStartupEnv(env: NodeJS.ProcessEnv = process.env): void {
         errors.push(`${key} is missing or still set to a placeholder in production.`);
       }
     }
+  }
+
+  try {
+    const driver = resolveEmailDriver(env);
+    if (isHostedProd || isProd || driver === "gmail") {
+      validateGmailEnv(env);
+    }
+  } catch (err) {
+    errors.push(err instanceof Error ? err.message : "Gmail SMTP configuration is invalid.");
   }
 
   if (errors.length > 0) {

@@ -107,8 +107,8 @@
     - PgBouncer pooling prevents connection starvation.
     - Raw `qr_passes` and `cancellations` older than 90 days can be rolled up into monthly snapshots (`docs/scaling-notes.md`).
 
-27. **What happens if Brevo hits its 300 emails/day free limit?**
-    `notification.service.ts` reserves daily capacity headroom specifically for critical OTP authentication emails and pauses non-essential reminder emails before exhausting the quota; during semester onboarding spikes, registrations can be staggered or switched via the email provider abstraction.
+27. **What happens if Gmail SMTP approaches its ~500 emails/day limit?**
+    `src/lib/email/quota.ts` logs only email `purpose` and timestamp in `email_logs` (zero email addresses) and enforces a rolling 24-hour budget: notification emails stop at 400/day and fall back to in-app notifications, preserving priority headroom up to 480/day for OTP logins/resets (returning `"Email service is busy, please try again later"` if exhausted or if SMTP returns `550 5.4.5`).
 
 28. **What automated testing proves correctness?**
     - **22 Vitest unit suites (62 tests)**: IST arithmetic, integer paise math, crypto, rotating QR boundaries, access control, pen-test checks, env validation.

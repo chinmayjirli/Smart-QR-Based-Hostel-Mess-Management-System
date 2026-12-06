@@ -32,7 +32,7 @@ export async function requestAddAdminOtp(adminUserId: string, adminPassword: str
   return {
     ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
     message: otpRes.demoOtpCode
-      ? `Demo Mode (Brevo API key not configured): your OTP is ${otpRes.demoOtpCode}.`
+      ? `Demo Mode (Gmail SMTP not configured): your OTP is ${otpRes.demoOtpCode}.`
       : `Verification OTP sent to ${admin.email}`,
   };
 }

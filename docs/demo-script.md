@@ -33,7 +33,7 @@ This script guides a smooth 10-minute presentation for your project guide using 
 2. Click **Register** (`/register`):
    - Fill Name (`"Kavya Sharma"`), Email (`"kavya@college.edu"`), Confirm Email, USN (`"1MS23CS099"`), Room (`"B-105"`), Phone (`"9876543210"`), Password, upload any clear photo, accept consent, and pass Cloudflare Turnstile.
    - Click **Register** -> app redirects to OTP verification.
-3. Read the 6-digit OTP from Brevo inbox (or console/capture log in local dev), submit OTP -> **Dashboard (`/dashboard`)** shows `Status: PENDING`, **no MESS ID yet**, and photo thumbnail served via short-lived signed URL.
+3. Read the 6-digit OTP from the Gmail inbox (or console/capture log in local dev), submit OTP -> **Dashboard (`/dashboard`)** shows `Status: PENDING`, **no MESS ID yet**, and photo thumbnail served via short-lived signed URL.
 
 ---
 

@@ -116,7 +116,7 @@ export async function registerStudent(
     email: user.email,
     ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
     message: otpRes.demoOtpCode
-      ? `Registration submitted. Demo Mode (Brevo API key not configured): your OTP is ${otpRes.demoOtpCode}.`
+      ? `Registration submitted. Demo Mode (Gmail SMTP not configured): your OTP is ${otpRes.demoOtpCode}.`
       : "Registration submitted. Enter the 6-digit OTP sent to your email.",
   };
 }
@@ -240,7 +240,7 @@ export async function loginWithPassword(input: {
     role: user.role,
     ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
     message: otpRes.demoOtpCode
-      ? `Demo Mode (Brevo API key not configured): your login OTP is ${otpRes.demoOtpCode}.`
+      ? `Demo Mode (Gmail SMTP not configured): your login OTP is ${otpRes.demoOtpCode}.`
       : "Enter the 6-digit OTP sent to your email to complete login.",
   };
 }
@@ -351,7 +351,7 @@ export async function resendOtpChallenge(input: {
     return {
       ...(demoOtpCode ? { demoOtpCode } : {}),
       message: demoOtpCode
-        ? `Demo Mode (Brevo API key not configured): your new OTP is ${demoOtpCode}.`
+        ? `Demo Mode (Gmail SMTP not configured): your new OTP is ${demoOtpCode}.`
         : "If eligible, a new verification code has been sent.",
     };
   }
@@ -373,7 +373,7 @@ export async function resendOtpChallenge(input: {
   return {
     ...(demoOtpCode ? { demoOtpCode } : {}),
     message: demoOtpCode
-      ? `Demo Mode (Brevo API key not configured): your new OTP is ${demoOtpCode}.`
+      ? `Demo Mode (Gmail SMTP not configured): your new OTP is ${demoOtpCode}.`
       : "If an account exists for that email, a new verification code has been sent.",
   };
 }
@@ -404,7 +404,7 @@ export async function requestPasswordReset(
   return {
     ...(demoOtpCode ? { demoOtpCode } : {}),
     message: demoOtpCode
-      ? `Demo Mode (Brevo API key not configured): your reset OTP is ${demoOtpCode}.`
+      ? `Demo Mode (Gmail SMTP not configured): your reset OTP is ${demoOtpCode}.`
       : "If an account exists for that email, a 6-digit password reset code has been sent.",
   };
 }

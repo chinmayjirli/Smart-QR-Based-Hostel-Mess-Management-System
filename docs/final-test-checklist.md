@@ -15,6 +15,6 @@
 
 - [ ] **Real Smartphone HTTPS Camera Scan**: Open `/admin/scanner` on an actual mobile phone over HTTPS (`https://<your-app>.vercel.app`), grant camera permission, scan a student's live `/qr` screen -> confirm `VALID` verdict with photo & `MESS-XXXX` ID, then scan again -> confirm `ALREADY_SERVED`.
 - [ ] **Anti-Screenshot Rejection**: Screenshot the student's `/qr` screen, wait > 35 seconds (past the 30s rotation + 5s grace), scan the screenshot -> confirm `INVALID` ("Expired QR code").
-- [ ] **Live Brevo OTP & Turnstile**: Register a real test email on Vercel Preview/Prod, confirm Cloudflare Turnstile passes and 6-digit Brevo OTP arrives in inbox.
+- [ ] **Live Gmail SMTP OTP & Turnstile**: Register a real test email on Vercel Preview/Prod, confirm Cloudflare Turnstile passes and 6-digit verification OTP arrives in inbox.
 - [ ] **Offline / Downtime Fallback**: Open `/menu-offline` once online, toggle browser DevTools to Offline, reload `/menu-offline` -> cached 7-day menu renders cleanly. Download `/api/admin/counts/evening-list` CSV.
 - [ ] **Backup Restore Drill**: Run `.github/workflows/backup.yml` manually once and test `scripts/restore-backup.sh` on a disposable dev Supabase project.

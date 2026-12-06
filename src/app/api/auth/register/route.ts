@@ -4,6 +4,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { registerFieldsSchema } from "@/lib/validation/auth";
 import { registerStudent } from "@/services/auth.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();

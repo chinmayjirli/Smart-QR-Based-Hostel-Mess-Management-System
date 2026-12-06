@@ -6,6 +6,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { cancelMealsSchema } from "@/lib/validation/phase2";
 import { cancelMealsForStudent } from "@/services/cancellation.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireAuth(Role.STUDENT);

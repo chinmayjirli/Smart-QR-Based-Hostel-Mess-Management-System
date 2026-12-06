@@ -489,3 +489,13 @@ model AuditLog {
   @@index([createdAt])
   @@map("audit_log")
 }
+
+model EmailLog {
+  id      String   @id @default(cuid())
+  purpose String
+  sentAt  DateTime @default(now()) @map("sent_at")
+
+  @@index([sentAt])
+  @@index([purpose, sentAt])
+  @@map("email_logs")
+}

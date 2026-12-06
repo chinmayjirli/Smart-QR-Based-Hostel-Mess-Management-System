@@ -2,7 +2,7 @@
 
 A responsive, installable Progressive Web App (PWA) for managing a single college/hostel mess — built with **Next.js (App Router, strict TypeScript)**, **Tailwind CSS**, **Prisma**, and **Supabase PostgreSQL**.
 
-Designed for **1,000–2,000 students** and preloaded with a **15-student, 30-day realistic demo dataset**, while running strictly on free-tier infrastructure (**Vercel Hobby + Supabase + Brevo + Cloudflare Turnstile + Gemini Free Tier**).
+Designed for **1,000–2,000 students** and preloaded with a **15-student, 30-day realistic demo dataset**, while running strictly on free-tier infrastructure (**Vercel Hobby + Supabase + Gmail SMTP + Cloudflare Turnstile + Gemini Free Tier**).
 
 ---
 
@@ -10,7 +10,7 @@ Designed for **1,000–2,000 students** and preloaded with a **15-student, 30-da
 
 ### Student Portal
 
-- **OTP Registration & Secure Login**: Email verification OTP (Brevo), password strength + `bcryptjs`, Cloudflare Turnstile bot protection, 30-day HttpOnly trusted browser cookies, encrypted phone numbers (AES-256-GCM), EXIF-stripped WebP photo upload.
+- **OTP Registration & Secure Login**: Email verification OTP (Gmail SMTP via Nodemailer, console fallback in local dev/tests), password strength + `bcryptjs`, Cloudflare Turnstile bot protection, 30-day HttpOnly trusted browser cookies, encrypted phone numbers (AES-256-GCM), EXIF-stripped WebP photo upload.
 - **Veg Menus & Meal Cancellations**: 7-day responsive veg menu (daily overrides + weekly template + multi-day cycle), strict IST cut-off cancellations, automatic capped refund credits in integer paise, one-click un-cancel before cut-off, emergency 60-minute window on admin menu edits.
 - **Rotating Anti-Screenshot QR Pass (`/qr`)**: One-time QR pass per meal rotating every **30 seconds** (`HMAC-SHA256`, +5s/-3s boundary tolerance), synced to server time. Includes `DEMO_MODE=true` support to preview live passes prior to cut-off during presentations.
 - **Guest Meals, Ratings, Complaints & Offline Menu**: Pre-book guest QR passes (before 2h guest cut-off), rate served meals, file complaints, and view `/menu-offline` even during temporary network/server downtime.
@@ -81,12 +81,13 @@ npm run test:integration  # Real Embedded PostgreSQL tests (migrations, triggers
 npm run test:e2e:full     # Playwright desktop + mobile end-to-end journeys
 npm run test:load         # 15-student concurrency benchmark against production `next start`
 npm run build             # Production Next.js build
+npm run email:test -- you@example.com               # Send one manual test email using current env
 npm run smoke-test -- https://<your-app>.vercel.app   # Post-deploy health & security-header smoke check
 ```
 
 ## Documentation Index
 
-- [docs/deploy-guide.md](docs/deploy-guide.md) — Step-by-step Supabase + Vercel + Brevo + Turnstile deployment
+- [docs/deploy-guide.md](docs/deploy-guide.md) — Step-by-step Supabase + Vercel + Gmail SMTP + Turnstile deployment
 - [docs/demo-script.md](docs/demo-script.md) — 10-minute presentation walkthrough with exact clicks & dummy accounts
 - [docs/viva-questions.md](docs/viva-questions.md) — 32 viva/guide Q&As grounded in the implementation
 - [docs/limitations-and-future-work.md](docs/limitations-and-future-work.md) — Current scope & planned extensions

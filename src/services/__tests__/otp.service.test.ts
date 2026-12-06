@@ -68,12 +68,12 @@ function createInMemoryOtpRepo(): OtpRepoLike {
 describe("otp.service", () => {
   it("issues 6-digit OTP, enforces 60s resend cooldown, and caps at 5 per hour", async () => {
     const otpRepo = createInMemoryOtpRepo();
-    const sendEmail = vi.fn().mockResolvedValue({ delivered: true, provider: "brevo" });
+    const sendEmail = vi.fn().mockResolvedValue({ delivered: true, provider: "gmail" as const });
     const baseTime = new Date("2026-12-04T06:00:00.000Z");
 
     const first = await issueOtp(
       { email: "student@example.edu", purpose: OtpPurpose.LOGIN, now: baseTime },
-      { otpRepo, emailProvider: { sendEmail } }
+      { otpRepo, sendEmail }
     );
     expect(first.devCode).toMatch(/^\d{6}$/);
     expect(sendEmail).toHaveBeenCalledTimes(1);
@@ -86,7 +86,7 @@ describe("otp.service", () => {
           purpose: OtpPurpose.LOGIN,
           now: new Date(baseTime.getTime() + OTP_RESEND_COOLDOWN_MS - 1000),
         },
-        { otpRepo, emailProvider: { sendEmail } }
+        { otpRepo, sendEmail }
       )
     ).rejects.toThrow(/wait/i);
 
@@ -98,7 +98,7 @@ describe("otp.service", () => {
           purpose: OtpPurpose.LOGIN,
           now: new Date(baseTime.getTime() + i * 65_000),
         },
-        { otpRepo, emailProvider: { sendEmail } }
+        { otpRepo, sendEmail }
       );
     }
 
@@ -110,19 +110,19 @@ describe("otp.service", () => {
           purpose: OtpPurpose.LOGIN,
           now: new Date(baseTime.getTime() + 5 * 65_000),
         },
-        { otpRepo, emailProvider: { sendEmail } }
+        { otpRepo, sendEmail }
       )
     ).rejects.toThrow(/5 OTP/i);
   });
 
   it("enforces 5-minute expiry and maximum 3 verification attempts per OTP", async () => {
     const otpRepo = createInMemoryOtpRepo();
-    const sendEmail = vi.fn().mockResolvedValue({ delivered: true, provider: "brevo" });
+    const sendEmail = vi.fn().mockResolvedValue({ delivered: true, provider: "gmail" as const });
     const t0 = new Date("2026-12-04T06:00:00.000Z");
 
     const issued = await issueOtp(
       { email: "a@example.edu", purpose: OtpPurpose.REGISTRATION, now: t0 },
-      { otpRepo, emailProvider: { sendEmail } }
+      { otpRepo, sendEmail }
     );
     const wrongCode = issued.devCode === "000000" ? "111111" : "000000";
 
@@ -166,7 +166,7 @@ describe("otp.service", () => {
     const t1 = new Date(t0.getTime() + 120_000);
     const second = await issueOtp(
       { email: "b@example.edu", purpose: OtpPurpose.REGISTRATION, now: t1 },
-      { otpRepo, emailProvider: { sendEmail } }
+      { otpRepo, sendEmail }
     );
     await expect(
       verifyOtp(
@@ -181,7 +181,34 @@ describe("otp.service", () => {
     ).rejects.toThrow(/expired/i);
   });
 
-  it("surfaces demoOtpCode ONLY in non-production DEMO_MODE when Brevo falls back to dev-noop", async () => {
+  it("does NOT consume the OTP hourly limit or lock the user out if sending fails", async () => {
+    const otpRepo = createInMemoryOtpRepo();
+    const baseTime = new Date("2026-12-04T06:00:00.000Z");
+
+    const failingSender = vi.fn().mockRejectedValue(new Error("Email service timed out"));
+    for (let i = 0; i < 6; i++) {
+      await expect(
+        issueOtp(
+          { email: "retry@example.edu", purpose: OtpPurpose.LOGIN, now: baseTime },
+          { otpRepo, sendEmail: failingSender }
+        )
+      ).rejects.toThrow(/timed out/i);
+    }
+
+    // Subsequent immediate retry with working mail provider must succeed (0 failed sends counted)
+    const workingSender = vi
+      .fn()
+      .mockResolvedValue({ delivered: true, provider: "gmail" as const });
+    const issued = await issueOtp(
+      { email: "retry@example.edu", purpose: OtpPurpose.LOGIN, now: baseTime },
+      { otpRepo, sendEmail: workingSender }
+    );
+    expect(issued.devCode).toMatch(/^\d{6}$/);
+    expect(workingSender).toHaveBeenCalledTimes(1);
+    expect(await otpRepo.countIssuedSince("retry@example.edu", new Date(0))).toBe(1);
+  });
+
+  it("surfaces demoOtpCode ONLY in non-production DEMO_MODE when email uses console fallback", async () => {
     const otpRepo = createInMemoryOtpRepo();
     const prevNode = process.env.NODE_ENV;
     const prevDemo = process.env.DEMO_MODE;
@@ -189,36 +216,30 @@ describe("otp.service", () => {
       (process.env as Record<string, string | undefined>).NODE_ENV = "development";
       process.env.DEMO_MODE = "true";
 
-      const devNoopRes = await issueOtp(
-        { email: "demo-noop@example.edu", purpose: OtpPurpose.REGISTRATION },
+      const consoleRes = await issueOtp(
+        { email: "demo-console@example.edu", purpose: OtpPurpose.REGISTRATION },
         {
           otpRepo,
-          emailProvider: {
-            sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "dev-noop" }),
-          },
+          sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "console" as const }),
         }
       );
-      expect(devNoopRes.demoOtpCode).toMatch(/^\d{6}$/);
+      expect(consoleRes.demoOtpCode).toMatch(/^\d{6}$/);
 
-      const brevoRes = await issueOtp(
-        { email: "demo-brevo@example.edu", purpose: OtpPurpose.REGISTRATION },
+      const gmailRes = await issueOtp(
+        { email: "demo-gmail@example.edu", purpose: OtpPurpose.REGISTRATION },
         {
           otpRepo,
-          emailProvider: {
-            sendEmail: vi.fn().mockResolvedValue({ delivered: true, provider: "brevo" }),
-          },
+          sendEmail: vi.fn().mockResolvedValue({ delivered: true, provider: "gmail" as const }),
         }
       );
-      expect(brevoRes.demoOtpCode).toBeUndefined();
+      expect(gmailRes.demoOtpCode).toBeUndefined();
 
       (process.env as Record<string, string | undefined>).NODE_ENV = "production";
       const prodRes = await issueOtp(
         { email: "prod@example.edu", purpose: OtpPurpose.REGISTRATION },
         {
           otpRepo,
-          emailProvider: {
-            sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "dev-noop" }),
-          },
+          sendEmail: vi.fn().mockResolvedValue({ delivered: false, provider: "console" as const }),
         }
       );
       expect(prodRes.demoOtpCode).toBeUndefined();

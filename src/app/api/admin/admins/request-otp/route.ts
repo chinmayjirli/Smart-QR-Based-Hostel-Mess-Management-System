@@ -5,6 +5,8 @@ import { handleApiError } from "@/lib/errors";
 import { requestAddAdminOtpSchema } from "@/lib/validation/admin";
 import { requestAddAdminOtp } from "@/services/admin-management.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const { user } = await requireAuth(Role.ADMIN);

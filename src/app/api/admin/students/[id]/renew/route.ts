@@ -6,6 +6,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { renewSubscriptionSchema } from "@/lib/validation/phase2";
 import { renewStudentSubscription } from "@/services/lifecycle.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const { user } = await requireAuth(Role.ADMIN);

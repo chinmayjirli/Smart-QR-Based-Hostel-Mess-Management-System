@@ -4,6 +4,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { otpResendSchema } from "@/lib/validation/auth";
 import { resendOtpChallenge } from "@/services/auth.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();

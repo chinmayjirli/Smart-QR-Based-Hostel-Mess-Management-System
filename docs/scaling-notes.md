@@ -10,9 +10,9 @@ This single-mess architecture is built on Vercel Hobby + Supabase PostgreSQL fre
    - Storage objects use `Cache-Control: max-age=31536000` (`immutable`) so repeated counter scans reuse browser cache instead of re-downloading images.
 3. **Database Connection Pooling (`PgBouncer`)**:
    - Serverless Next.js functions on Vercel must always use Supabase's **Transaction Pooler** (`DATABASE_URL` port `6543` with `?pgbouncer=true&connection_limit=1`) to prevent exhausting PostgreSQL connection limits during peak meal rush. `DIRECT_URL` (port `5432`) is used strictly for Prisma migrations and `pg_dump` backups.
-4. **Email Volume & Batch Onboarding (Brevo 300/day Free Limit)**:
-   - Brevo's free tier allows 300 emails/day. `notification.service.ts` tracks daily transactional email counts and reserves 50+ emails/day of headroom exclusively for OTP logins/resets.
-   - For semester-start onboarding of 1,000–2,000 students, either stagger registration batches across days, enable a secondary SMTP/API fallback provider (e.g. Resend/Mailjet behind `EmailProvider`), or upgrade Brevo during onboarding week.
+4. **Email Volume & Batch Onboarding (Gmail SMTP ~500/day Limit)**:
+   - Personal Gmail SMTP allows ~500 emails/day. `src/lib/email/quota.ts` counts `email_logs` over a rolling 24-hour window, stopping non-OTP notification emails at **400/day** (falling back to in-app only) so critical OTP authentication emails retain priority headroom up to **480/day**.
+   - For semester-start onboarding of 1,000–2,000 students, either stagger registration batches across days or swap a dedicated transactional provider behind `EmailProvider` (`src/lib/email/types.ts`).
 5. **~200 Concurrent Users Load Strategy**:
    - During lunch rush (12:30–1:30 PM IST), up to ~200 students open `/qr` simultaneously while 1–3 scanners call `/api/admin/scanner/scan`.
    - Because `/qr` rotates tokens **locally on the phone** every 30s using the pass `secret` + server time offset, students make only **1 API call per meal** (`POST /api/student/qr`) rather than polling every 30s!

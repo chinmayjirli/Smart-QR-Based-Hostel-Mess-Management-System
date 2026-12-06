@@ -1,5 +1,12 @@
 import { OtpPurpose } from "@prisma/client";
-import { brevoEmailProvider, type EmailProvider } from "@/lib/email/brevo";
+import {
+  buildOtpEmail,
+  getAppEmailName,
+  sendEmail,
+  type EmailDriver,
+  type SendEmailInput,
+  type SendEmailResult,
+} from "@/lib/email";
 import { isDemoMode } from "@/lib/env";
 import { BadRequestError, TooManyRequestsError } from "@/lib/errors";
 import { generateNumericOtp, sha256Hex, timingSafeEqualStr } from "@/lib/security/crypto";
@@ -19,18 +26,7 @@ export interface OtpRepoLike {
   markConsumed: typeof otpRepository.markConsumed;
 }
 
-function purposeSubject(purpose: OtpPurpose): string {
-  switch (purpose) {
-    case OtpPurpose.REGISTRATION:
-      return "Verify your Hostel Mess registration";
-    case OtpPurpose.LOGIN:
-      return "Your Hostel Mess login OTP";
-    case OtpPurpose.PASSWORD_RESET:
-      return "Reset your Hostel Mess password";
-    case OtpPurpose.ADD_ADMIN:
-      return "Confirm adding a new Hostel Mess admin";
-  }
-}
+export type OtpEmailSender = (input: SendEmailInput) => Promise<SendEmailResult>;
 
 export function hashOtpCode(email: string, purpose: OtpPurpose, code: string): string {
   return sha256Hex(`${email.trim().toLowerCase()}:${purpose}:${code.trim()}`);
@@ -38,15 +34,15 @@ export function hashOtpCode(email: string, purpose: OtpPurpose, code: string): s
 
 export async function issueOtp(
   input: { email: string; purpose: OtpPurpose; recipientName?: string; now?: Date },
-  deps: { otpRepo?: OtpRepoLike; emailProvider?: EmailProvider } = {}
+  deps: { otpRepo?: OtpRepoLike; sendEmail?: OtpEmailSender } = {}
 ): Promise<{
   expiresAt: Date;
-  deliveryProvider: "brevo" | "dev-noop";
+  deliveryProvider: EmailDriver;
   devCode?: string;
   demoOtpCode?: string;
 }> {
   const otpRepo = deps.otpRepo ?? otpRepository;
-  const emailProvider = deps.emailProvider ?? brevoEmailProvider;
+  const emailSender = deps.sendEmail ?? sendEmail;
   const now = input.now ?? new Date();
   const normalizedEmail = input.email.trim().toLowerCase();
 
@@ -73,11 +69,27 @@ export async function issueOtp(
     );
   }
 
-  await otpRepo.invalidateActiveOtps(normalizedEmail, input.purpose, now);
-
   const code = generateNumericOtp();
   const codeHash = hashOtpCode(normalizedEmail, input.purpose, code);
   const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MS);
+
+  const template = buildOtpEmail({
+    code,
+    validMinutes: 5,
+    appName: getAppEmailName(),
+  });
+
+  // Deliver email BEFORE invalidating old OTPs or recording this OTP request so failed sends
+  // never lock the user out or consume their hourly OTP allowance.
+  const sendResult = await emailSender({
+    to: normalizedEmail,
+    subject: template.subject,
+    text: template.text,
+    html: template.html,
+    purpose: "otp",
+  });
+
+  await otpRepo.invalidateActiveOtps(normalizedEmail, input.purpose, now);
 
   await otpRepo.createOtp({
     email: normalizedEmail,
@@ -87,20 +99,11 @@ export async function issueOtp(
     maxAttempts: OTP_MAX_ATTEMPTS,
   });
 
-  const subject = purposeSubject(input.purpose);
-  const sendResult = await emailProvider.sendEmail({
-    toEmail: normalizedEmail,
-    toName: input.recipientName,
-    subject,
-    textContent: `Your 6-digit verification code is: ${code}. It is valid for 5 minutes. Do not share this code with anyone.`,
-    htmlContent: `<p>Your 6-digit verification code is: <strong>${code}</strong></p><p>This code is valid for <strong>5 minutes</strong>. Do not share it with anyone.</p>`,
-  });
-
   return {
     expiresAt,
     deliveryProvider: sendResult.provider,
     ...(process.env.NODE_ENV === "test" ? { devCode: code } : {}),
-    ...(isDemoMode() && sendResult.provider === "dev-noop" ? { demoOtpCode: code } : {}),
+    ...(isDemoMode() && sendResult.provider === "console" ? { demoOtpCode: code } : {}),
   };
 }
 

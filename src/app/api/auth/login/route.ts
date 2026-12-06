@@ -5,6 +5,8 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import { loginPasswordSchema } from "@/lib/validation/auth";
 import { loginWithPassword } from "@/services/auth.service";
 
+export const runtime = "nodejs";
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();

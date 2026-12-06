@@ -66,7 +66,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   await expect(studentPage.getByLabel(/6-Digit Email OTP/i)).toBeVisible({ timeout: 15000 });
   await expect(
-    studentPage.getByText(/Demo Mode \(Brevo API key not configured\): your OTP is \d{6}/i)
+    studentPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your OTP is \d{6}/i)
   ).toBeVisible();
   const regOtp = await readLatestOtpForEmail(captureFile!, studentEmail);
   await studentPage.getByLabel(/6-Digit Email OTP/i).fill(regOtp);
@@ -83,7 +83,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   await expect(adminPage.getByLabel(/6-Digit Admin OTP/i)).toBeVisible({ timeout: 15000 });
   await expect(
-    adminPage.getByText(/Demo Mode \(Brevo API key not configured\): your login OTP is \d{6}/i)
+    adminPage.getByText(/Demo Mode \(Gmail SMTP not configured\): your login OTP is \d{6}/i)
   ).toBeVisible();
   const adminOtp = await readLatestOtpForEmail(captureFile!, adminEmail);
   await adminPage.getByLabel(/6-Digit Admin OTP/i).fill(adminOtp);

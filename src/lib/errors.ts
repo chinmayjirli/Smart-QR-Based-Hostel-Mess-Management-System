@@ -57,6 +57,15 @@ export class TooManyRequestsError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(
+    message = "Service is temporarily unavailable. Please try again later.",
+    code = "SERVICE_UNAVAILABLE"
+  ) {
+    super(message, 503, code);
+  }
+}
+
 export function handleApiError(err: unknown): NextResponse {
   if (err instanceof AppError) {
     const headers: HeadersInit = {};

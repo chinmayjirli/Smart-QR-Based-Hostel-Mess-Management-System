@@ -14,13 +14,15 @@ Never share a database or storage bucket between development and production.
    - **API Keys**:
      - Copy `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (server-side only, never `NEXT_PUBLIC_`).
 
-## 2. Configure Cloudflare Turnstile & Brevo (Production)
+## 2. Configure Cloudflare Turnstile & Gmail SMTP (Production)
 
 1. **Cloudflare Turnstile**:
    - Create a Turnstile widget in Cloudflare Dashboard -> add your production Vercel domain (`your-app.vercel.app`) and `localhost` (for dev widget or use Cloudflare test keys in `.env.local`).
    - Copy Site Key (`NEXT_PUBLIC_TURNSTILE_SITE_KEY`) and Secret Key (`TURNSTILE_SECRET_KEY`).
-2. **Brevo Transactional Email**:
-   - Create a Brevo account, verify a sender email (`BREVO_SENDER_EMAIL`), and generate an API v3 key (`BREVO_API_KEY`).
+2. **Gmail SMTP (Google App Password)**:
+   - Enable 2-Step Verification on the dedicated sender Gmail account (`GMAIL_USER`).
+   - Generate a 16-character **Google App Password** (`GMAIL_APP_PASSWORD`, spaces optional) from Google Account -> Security -> App passwords.
+   - Note: All outgoing emails always use `EMAIL_FROM_NAME <GMAIL_USER>` as both `From` and `Reply-To`. Personal Gmail accounts allow roughly 500 emails/day (guarded automatically at 400 notifications / 480 OTPs in `email_logs`).
 
 ## 3. Configure Environment Variables on Vercel
 
@@ -29,6 +31,7 @@ In Vercel Project Settings -> Environment Variables:
 - Map **Preview / Development** variables to `mess-portal-dev`.
 - Map **Production** variables to `mess-portal-prod`, and ensure:
   - `DEMO_MODE="false"` (MANDATORY in production!)
+  - `EMAIL_DRIVER="gmail"`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` (16-char Google App Password), and `EMAIL_FROM_NAME="Hostel Mess Portal"`.
   - `SESSION_SECRET` and `PHONE_ENCRYPTION_KEY` generated via `openssl rand -hex 32` (different values for dev vs prod).
   - `GEMINI_API_KEY` set for the Admin AI Ingredient Helper.
   - `CRON_SECRET` set (Vercel sends `Authorization: Bearer <CRON_SECRET>` to `/api/cron/keep-alive`).
@@ -46,7 +49,7 @@ ADMIN_SEED_NAME="Mess Admin" ADMIN_SEED_EMAIL="admin@college.edu" ADMIN_SEED_PAS
 
 ## 5. Run Startup Check & Deployed Smoke Test
 
-On server boot, `src/instrumentation.ts` runs `validateStartupEnv()`, failing fast with an explicit variable list if `DATABASE_URL` (pooled port `6543` / `?pgbouncer=true`), `DIRECT_URL`, `SESSION_SECRET`, `PHONE_ENCRYPTION_KEY`, `SUPABASE_*`, `BREVO_*`, `TURNSTILE_*`, or `CRON_SECRET` are missing, or if `DEMO_MODE="true"` is left set in Vercel production.
+On server boot, `src/instrumentation.ts` runs `validateStartupEnv()`, failing fast with an explicit variable list if `DATABASE_URL` (pooled port `6543` / `?pgbouncer=true`), `DIRECT_URL`, `SESSION_SECRET`, `PHONE_ENCRYPTION_KEY`, `SUPABASE_*`, `GMAIL_USER`, `GMAIL_APP_PASSWORD`, `TURNSTILE_*`, or `CRON_SECRET` are missing, or if `DEMO_MODE="true"` or `EMAIL_DRIVER="console"` is left set in Vercel production.
 
 After deploying to Vercel, run the deployed smoke-test script from your workstation:
 

@@ -143,8 +143,8 @@ export default function RegisterPage() {
         return;
       }
       setOtpVerified(true);
-      setTransitionToast("Submitting Registration...");
-      router.push("/dashboard");
+      setTransitionToast("Entering Student Portal...");
+      router.push("/pending");
     } catch {
       setServerError("Network error while verifying OTP.");
     } finally {

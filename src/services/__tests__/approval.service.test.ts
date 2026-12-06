@@ -60,6 +60,15 @@ vi.mock("@/lib/db/prisma", () => ({
             }
           ),
         },
+        notification: {
+          create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            id: "notif_1",
+            ...data,
+          })),
+        },
+        user: {
+          findMany: vi.fn(async () => []),
+        },
       };
       return cb(tx);
     }),

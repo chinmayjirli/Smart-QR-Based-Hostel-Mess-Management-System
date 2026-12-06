@@ -101,13 +101,21 @@ export default function StudentDashboardPage() {
     setCheckingStatus(true);
     try {
       const res = await fetch("/api/student/profile");
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
+        router.push("/login?expired=1");
+        return;
+      }
+      if (res.status === 403) {
         router.push("/login");
         return;
       }
       const json = (await res.json()) as StudentPortalPayload & { error?: { message: string } };
       if (!res.ok) {
         setError(json.error?.message ?? "Failed to load student status.");
+        return;
+      }
+      if (json.approvalStatus !== ApprovalStatus.APPROVED) {
+        router.replace("/pending");
         return;
       }
       setData(json);

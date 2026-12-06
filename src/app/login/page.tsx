@@ -33,6 +33,12 @@ export default function LoginPage() {
   const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("expired") === "1") {
+        setInfo("Your session expired. Please sign in again.");
+      }
+    }
     fetch("/api/public/demo-info")
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { demoMode?: boolean; accounts?: DemoAccount[] } | null) => {
@@ -59,6 +65,7 @@ export default function LoginPage() {
         requiresOtp?: boolean;
         challengeToken?: string;
         role?: string;
+        approvalStatus?: string | null;
         message?: string;
         error?: { message: string };
       };
@@ -69,7 +76,11 @@ export default function LoginPage() {
       }
 
       if (!json.requiresOtp) {
-        router.push(json.role === "ADMIN" ? "/admin" : "/dashboard");
+        if (json.role === "ADMIN") {
+          router.push("/admin");
+        } else {
+          router.push(json.approvalStatus === "APPROVED" ? "/dashboard" : "/pending");
+        }
         return;
       }
 
@@ -100,6 +111,7 @@ export default function LoginPage() {
       });
       const json = (await res.json()) as {
         role?: string;
+        approvalStatus?: string | null;
         error?: { message: string };
       };
 
@@ -108,7 +120,11 @@ export default function LoginPage() {
         return;
       }
 
-      router.push(json.role === "ADMIN" ? "/admin" : "/dashboard");
+      if (json.role === "ADMIN") {
+        router.push("/admin");
+      } else {
+        router.push(json.approvalStatus === "APPROVED" ? "/dashboard" : "/pending");
+      }
     } catch {
       setError("Network error while verifying OTP.");
     } finally {

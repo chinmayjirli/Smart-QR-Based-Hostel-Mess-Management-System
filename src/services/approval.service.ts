@@ -103,6 +103,21 @@ export async function approvePendingStudent(input: {
       tx
     );
 
+    await tx.notification.create({
+      data: {
+        userId: existing.userId,
+        type: "APPROVAL",
+        title: "Membership Approved",
+        body: `You are approved! Your MESS ID is ${messId}.`,
+        payloadJson: {
+          studentProfileId: existing.id,
+          messId,
+          planType: plan.type,
+        },
+        channel: "IN_APP",
+      },
+    });
+
     await auditLogRepository.insert(
       {
         actorId: input.adminUserId,
@@ -167,6 +182,20 @@ export async function rejectPendingStudent(input: {
         "ALREADY_PROCESSED"
       );
     }
+
+    await tx.notification.create({
+      data: {
+        userId: existing.userId,
+        type: "REJECTION",
+        title: "Application Rejected",
+        body: `Your registration was rejected: ${input.reason.trim()}`,
+        payloadJson: {
+          studentProfileId: existing.id,
+          releasedUsn: input.releaseUsn,
+        },
+        channel: "IN_APP",
+      },
+    });
 
     await auditLogRepository.insert(
       {

@@ -123,41 +123,55 @@ const DUMMY_STUDENTS = [
   },
 ];
 
-const WEEKLY_VEG_MENU: Array<{ dayOfWeek: number; mealType: MealType; dishes: string[] }> = [
-  {
-    dayOfWeek: 0,
-    mealType: MealType.BREAKFAST,
-    dishes: ["Masala Dosa", "Sambar", "Coconut Chutney"],
-  },
-  {
-    dayOfWeek: 0,
-    mealType: MealType.LUNCH,
-    dishes: ["Veg Pulao", "Paneer Butter Masala", "Raita"],
-  },
-  { dayOfWeek: 0, mealType: MealType.DINNER, dishes: ["Chapati", "Dal Makhani", "Jeera Rice"] },
-  { dayOfWeek: 1, mealType: MealType.BREAKFAST, dishes: ["Idli", "Medu Vada", "Sambar"] },
-  { dayOfWeek: 1, mealType: MealType.LUNCH, dishes: ["Steamed Rice", "Rajma Masala", "Aloo Gobi"] },
-  { dayOfWeek: 1, mealType: MealType.DINNER, dishes: ["Phulka", "Palak Paneer", "Curd Rice"] },
-  { dayOfWeek: 2, mealType: MealType.BREAKFAST, dishes: ["Poha", "Upma", "Tea"] },
-  { dayOfWeek: 2, mealType: MealType.LUNCH, dishes: ["Bisibele Bath", "Poriyal", "Papad"] },
-  { dayOfWeek: 2, mealType: MealType.DINNER, dishes: ["Chapati", "Chole", "Jeera Rice"] },
-  { dayOfWeek: 3, mealType: MealType.BREAKFAST, dishes: ["Aloo Paratha", "Curd", "Pickle"] },
-  { dayOfWeek: 3, mealType: MealType.LUNCH, dishes: ["Rice", "Sambar", "Bhindi Fry"] },
-  { dayOfWeek: 3, mealType: MealType.DINNER, dishes: ["Roti", "Mix Veg Curry", "Dal Tadka"] },
-  { dayOfWeek: 4, mealType: MealType.BREAKFAST, dishes: ["Set Dosa", "Vegetable Kurma"] },
-  { dayOfWeek: 4, mealType: MealType.LUNCH, dishes: ["Lemon Rice", "Veg Kofta", "Rasam"] },
-  { dayOfWeek: 4, mealType: MealType.DINNER, dishes: ["Chapati", "Matar Paneer", "Rice"] },
-  { dayOfWeek: 5, mealType: MealType.BREAKFAST, dishes: ["Pongal", "Vada", "Chutney"] },
-  { dayOfWeek: 5, mealType: MealType.LUNCH, dishes: ["Veg Biryani", "Mirchi Salan", "Raita"] },
-  { dayOfWeek: 5, mealType: MealType.DINNER, dishes: ["Phulka", "Dal Fry", "Aloo Matar"] },
-  { dayOfWeek: 6, mealType: MealType.BREAKFAST, dishes: ["Poori", "Aloo Bhaji", "Kesari Bath"] },
-  { dayOfWeek: 6, mealType: MealType.LUNCH, dishes: ["Steamed Rice", "Kadai Paneer", "Dal"] },
-  {
-    dayOfWeek: 6,
-    mealType: MealType.DINNER,
-    dishes: ["Chapati", "Veg Fried Rice", "Gobi Manchurian"],
-  },
+export const FOURTEEN_DAY_VEG_MENU: Array<{ dayIndex: number; mealType: MealType; dishes: string[] }> = [
+  // Week 1 — Monday to Sunday
+  { dayIndex: 0, mealType: MealType.BREAKFAST, dishes: ["Idli", "Sambar", "Coconut Chutney"] },
+  { dayIndex: 0, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Sambar", "Beans Palya", "Rasam", "Curd"] },
+  { dayIndex: 0, mealType: MealType.DINNER, dishes: ["Chapati", "Vegetable Kurma", "Rice"] },
+  { dayIndex: 1, mealType: MealType.BREAKFAST, dishes: ["Vegetable Upma", "Banana"] },
+  { dayIndex: 1, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Dal Tadka", "Cabbage Palya", "Rasam"] },
+  { dayIndex: 1, mealType: MealType.DINNER, dishes: ["Vegetable Khichdi", "Cucumber Raita", "Papad"] },
+  { dayIndex: 2, mealType: MealType.BREAKFAST, dishes: ["Masala Dosa", "Chutney"] },
+  { dayIndex: 2, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Mixed Vegetable Sambar", "Beetroot Palya", "Curd"] },
+  { dayIndex: 2, mealType: MealType.DINNER, dishes: ["Chapati", "Chana Masala", "Rice"] },
+  { dayIndex: 3, mealType: MealType.BREAKFAST, dishes: ["Pongal", "Coconut Chutney"] },
+  { dayIndex: 3, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Rasam", "Potato Fry", "Dal"] },
+  { dayIndex: 3, mealType: MealType.DINNER, dishes: ["Vegetable Pulao", "Onion Raita"] },
+  { dayIndex: 4, mealType: MealType.BREAKFAST, dishes: ["Avalakki (Poha)", "Peanuts"] },
+  { dayIndex: 4, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Sambar", "Aloo Beans Palya", "Buttermilk"] },
+  { dayIndex: 4, mealType: MealType.DINNER, dishes: ["Tomato Bath", "Cucumber Raita"] },
+  { dayIndex: 5, mealType: MealType.BREAKFAST, dishes: ["Set Dosa", "Vegetable Sagu"] },
+  { dayIndex: 5, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Dal", "Brinjal Palya", "Rasam"] },
+  { dayIndex: 5, mealType: MealType.DINNER, dishes: ["Vegetable Pulao", "Curd", "Papad"] },
+  { dayIndex: 6, mealType: MealType.BREAKFAST, dishes: ["Poori", "Potato Sagu"] },
+  { dayIndex: 6, mealType: MealType.LUNCH, dishes: ["Veg Biryani", "Chapati", "Onion Raita", "Sweet"] },
+  { dayIndex: 6, mealType: MealType.DINNER, dishes: ["Chapati", "Paneer Butter Masala", "Rice"] },
+
+  // Week 2 — Monday to Sunday
+  { dayIndex: 7, mealType: MealType.BREAKFAST, dishes: ["Rava Dosa", "Chutney"] },
+  { dayIndex: 7, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Drumstick Sambar", "Cabbage Palya", "Rasam"] },
+  { dayIndex: 7, mealType: MealType.DINNER, dishes: ["Chapati", "Dal Fry", "Vegetable Curry"] },
+  { dayIndex: 8, mealType: MealType.BREAKFAST, dishes: ["Semiya Upma", "Banana"] },
+  { dayIndex: 8, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Tomato Pappu", "Beans Carrot Palya", "Curd"] },
+  { dayIndex: 8, mealType: MealType.DINNER, dishes: ["Chapati", "Aloo Matar Masala", "Jeera Rice"] },
+  { dayIndex: 9, mealType: MealType.BREAKFAST, dishes: ["Idli", "Medu Vada", "Sambar"] },
+  { dayIndex: 9, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Vegetable Kootu", "Rasam", "Cabbage Palya"] },
+  { dayIndex: 9, mealType: MealType.DINNER, dishes: ["Chapati", "Green Peas Masala", "Rice"] },
+  { dayIndex: 10, mealType: MealType.BREAKFAST, dishes: ["Vegetable Uttapam", "Chutney"] },
+  { dayIndex: 10, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Sambar", "Ladies Finger Fry", "Buttermilk"] },
+  { dayIndex: 10, mealType: MealType.DINNER, dishes: ["Lemon Rice", "Dal Tadka", "Papad"] },
+  { dayIndex: 11, mealType: MealType.BREAKFAST, dishes: ["Aloo Paratha", "Curd"] },
+  { dayIndex: 11, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Dal Palak", "Potato Fry", "Rasam"] },
+  { dayIndex: 11, mealType: MealType.DINNER, dishes: ["Chapati", "Soyabean Masala", "Rice"] },
+  { dayIndex: 12, mealType: MealType.BREAKFAST, dishes: ["Vegetable Khichdi", "Chutney"] },
+  { dayIndex: 12, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Sambar", "Pumpkin Palya", "Curd"] },
+  { dayIndex: 12, mealType: MealType.DINNER, dishes: ["Masala Dosa", "Sambar", "Tomato Chutney"] },
+  { dayIndex: 13, mealType: MealType.BREAKFAST, dishes: ["Vegetable Poha", "Banana"] },
+  { dayIndex: 13, mealType: MealType.LUNCH, dishes: ["Bisibele Bath", "Chapati", "Boondi Raita", "Sweet"] },
+  { dayIndex: 13, mealType: MealType.DINNER, dishes: ["Chapati", "Mixed Vegetable Curry", "Rice"] },
 ];
+
+const MENU_CYCLE_ANCHOR_DATE = "2026-12-07"; // Monday; the 14-day cycle repeats every two weeks
 
 async function generateSyntheticPhotos(count = 10) {
   const palette = [
@@ -278,34 +292,22 @@ export async function seedDemoDataset(prisma: PrismaClient, now: Date = new Date
       },
     }));
 
-  // 7-day weekly veg templates + a couple daily overrides over 30 days
-  for (const tpl of WEEKLY_VEG_MENU) {
-    const norm = normalizeDishList(tpl.dishes);
-    await prisma.menuTemplate.upsert({
-      where: { dayOfWeek_mealType: { dayOfWeek: tpl.dayOfWeek, mealType: tpl.mealType } },
-      update: { dishes: norm.displayDishes, normalizedDishes: norm.normalizedDishes },
-      create: {
-        dayOfWeek: tpl.dayOfWeek,
-        mealType: tpl.mealType,
+  // Seed the approved 14-day menu cycle (Week 1 + Week 2, repeated continuously).
+  await prisma.menuCycle.deleteMany({});
+  for (const entry of FOURTEEN_DAY_VEG_MENU) {
+    const norm = normalizeDishList(entry.dishes);
+    await prisma.menuCycle.create({
+      data: {
+        cycleLength: 14,
+        dayIndex: entry.dayIndex,
+        mealType: entry.mealType,
         dishes: norm.displayDishes,
         normalizedDishes: norm.normalizedDishes,
+        anchorDate: MENU_CYCLE_ANCHOR_DATE,
         updatedById: admin.id,
       },
     });
   }
-
-  const specialNorm = normalizeDishList(["Special Mysore Pak", "Veg Pulao", "Paneer Tikka Masala"]);
-  await prisma.menuItem.upsert({
-    where: { mealDate_mealType: { mealDate: todayIst, mealType: MealType.LUNCH } },
-    update: {},
-    create: {
-      mealDate: todayIst,
-      mealType: MealType.LUNCH,
-      dishes: specialNorm.displayDishes,
-      normalizedDishes: specialNorm.normalizedDishes,
-      updatedById: admin.id,
-    },
-  });
 
   // 10 synthetic photos reused across 15 dummy students
   const photoPool = await generateSyntheticPhotos(10);

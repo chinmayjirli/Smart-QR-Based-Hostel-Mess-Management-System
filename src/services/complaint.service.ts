@@ -1,7 +1,15 @@
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, NotFoundError } from "@/lib/errors";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 
-export async function submitComplaint(input: { userId: string; subject: string; message: string }) {
+export async function submitComplaint(input: {
+  userId: string;
+  subject: string;
+  message: string;
+  now?: Date;
+  clock?: Clock;
+}) {
+  const now = resolveNow(input.clock, input.now);
   const profile = await prisma.studentProfile.findUnique({ where: { userId: input.userId } });
   if (!profile) throw new NotFoundError("Student profile not found.");
 
@@ -17,6 +25,7 @@ export async function submitComplaint(input: { userId: string; subject: string; 
       studentId: profile.id,
       subject,
       message,
+      createdAt: now,
     },
   });
 
@@ -40,12 +49,17 @@ export async function listComplaintsForAdmin() {
   });
 }
 
-export async function markComplaintReadByAdmin(adminUserId: string, complaintId: string) {
+export async function markComplaintReadByAdmin(
+  adminUserId: string,
+  complaintId: string,
+  clock?: Clock
+) {
+  const now = resolveNow(clock);
   return prisma.complaint.update({
     where: { id: complaintId },
     data: {
       isReadByAdmin: true,
-      readAt: new Date(),
+      readAt: now,
       readById: adminUserId,
     },
   });

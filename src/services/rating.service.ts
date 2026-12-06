@@ -1,6 +1,7 @@
 import { ApprovalStatus, MealType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { toIstDateString } from "@/lib/time/ist";
 
 export async function submitMealRating(input: {
@@ -10,8 +11,10 @@ export async function submitMealRating(input: {
   score: number;
   comment?: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const todayIst = toIstDateString(input.now ?? new Date());
+  const now = resolveNow(input.clock, input.now);
+  const todayIst = toIstDateString(now);
   if (input.mealDate > todayIst) {
     throw new BadRequestError("Cannot rate future meals.");
   }

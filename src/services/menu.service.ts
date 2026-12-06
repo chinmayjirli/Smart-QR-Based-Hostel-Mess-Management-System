@@ -1,6 +1,7 @@
 import { ApprovalStatus, CancellationStatus, MealType, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError } from "@/lib/errors";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, getIstDayOfWeek, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { getMealScheduleForDate } from "@/services/lifecycle.service";
@@ -181,8 +182,9 @@ export async function upsertDailyMenu(input: {
   dishes: string[];
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const { displayDishes, normalizedDishes } = normalizeDishList(input.dishes);
   if (displayDishes.length === 0) {
     throw new BadRequestError("At least one veg dish name is required.");
@@ -242,6 +244,7 @@ export async function upsertDailyMenu(input: {
         beforeJson: existing ? { dishes: existing.dishes } : undefined,
         afterJson: { dishes: saved.dishes },
         changedById: input.adminUserId,
+        changedAt: now,
       },
     });
 
@@ -260,6 +263,7 @@ export async function upsertDailyMenu(input: {
           alreadyCancelledCount,
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );

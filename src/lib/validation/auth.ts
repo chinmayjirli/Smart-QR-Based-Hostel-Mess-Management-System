@@ -3,10 +3,10 @@ import { z } from "zod";
 export const usnSchema = z
   .string()
   .trim()
-  .min(4, "USN must be at least 4 characters")
-  .max(24, "USN must be at most 24 characters")
-  .regex(/^[A-Za-z0-9-]+$/, "USN can only contain letters, numbers, and hyphens")
-  .transform((val) => val.toUpperCase());
+  .transform((val) => val.toUpperCase())
+  .refine((val) => /^[1-4][A-Z]{2}(?:1[89]|2[0-9])[A-Z]{2}[0-9]{3}$/.test(val), {
+    message: "Enter a valid college USN (e.g. 2BA24CS033).",
+  });
 
 export const phoneSchema = z
   .string()

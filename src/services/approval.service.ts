@@ -15,6 +15,7 @@ import {
   UnauthorizedError,
 } from "@/lib/errors";
 import { encryptPhone, verifyPassword } from "@/lib/security/crypto";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { planRepository } from "@/repositories/plan.repository";
@@ -51,8 +52,9 @@ export async function approvePendingStudent(input: {
   startDate: string;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
 
   return prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({
@@ -100,6 +102,7 @@ export async function approvePendingStudent(input: {
         endDate,
         graceDays: plan.graceDays,
         approvedById: input.adminUserId,
+        approvedAt: now,
       },
       tx
     );
@@ -138,6 +141,7 @@ export async function approvePendingStudent(input: {
           endDate: subscription.endDate,
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );
@@ -153,8 +157,9 @@ export async function rejectPendingStudent(input: {
   releaseUsn: boolean;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   return prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
@@ -213,6 +218,7 @@ export async function rejectPendingStudent(input: {
           releasedUsn: input.releaseUsn ? existing.usn : existing.releasedUsn,
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );
@@ -282,7 +288,10 @@ export async function suspendStudent(input: {
   adminUserId: string;
   reason: string;
   ipAddress: string;
+  now?: Date;
+  clock?: Clock;
 }) {
+  const now = resolveNow(input.clock, input.now);
   return prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
@@ -313,6 +322,7 @@ export async function suspendStudent(input: {
           suspensionReason: input.reason.trim(),
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );

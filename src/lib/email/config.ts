@@ -3,6 +3,29 @@ import type { EmailDriver } from "@/lib/email/types";
 
 export const DEFAULT_EMAIL_FROM_NAME = "Hostel Mess Portal";
 
+const RESERVED_EXACT_DOMAINS = new Set(["example.com", "example.org", "example.net"]);
+const RESERVED_SUFFIX_DOMAINS = [
+  ".example.com",
+  ".example.org",
+  ".example.net",
+  ".test",
+  ".invalid",
+  ".example",
+];
+
+/**
+ * Prevents attempting SMTP delivery to RFC 2606 / seeded demo reserved domains.
+ */
+export function isReservedEmailDomain(email: string): boolean {
+  const trimmed = email.trim().toLowerCase();
+  const atIdx = trimmed.lastIndexOf("@");
+  if (atIdx === -1) return false;
+  const host = trimmed.slice(atIdx + 1).replace(/\.+$/, "");
+  if (!host) return false;
+  if (RESERVED_EXACT_DOMAINS.has(host)) return true;
+  return RESERVED_SUFFIX_DOMAINS.some((suffix) => host.endsWith(suffix));
+}
+
 export function stripAppPasswordSpaces(password: string): string {
   return password.replace(/\s+/g, "");
 }

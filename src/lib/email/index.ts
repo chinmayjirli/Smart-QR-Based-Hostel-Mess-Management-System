@@ -1,4 +1,4 @@
-import { resolveEmailDriver } from "@/lib/email/config";
+import { isReservedEmailDomain, resolveEmailDriver } from "@/lib/email/config";
 import {
   createConsoleProvider,
   createGmailProvider,
@@ -17,6 +17,7 @@ export {
 } from "@/lib/email/providers";
 export {
   getAppEmailName,
+  isReservedEmailDomain,
   resolveEmailDriver,
   stripAppPasswordSpaces,
   validateGmailEnv,
@@ -59,6 +60,16 @@ export async function sendEmail(
   const env = deps?.env ?? process.env;
   const driver = deps?.provider?.name ?? resolveEmailDriver(env);
   const quotaStore = deps?.quotaStore ?? prismaEmailQuotaStore;
+
+  if (isReservedEmailDomain(input.to)) {
+    console.info(`[EMAIL] skipped (reserved domain): ${input.to} (purpose=${input.purpose})`);
+    return {
+      delivered: false,
+      provider: driver,
+      skippedReason: "reserved_domain",
+    };
+  }
+
   const isTestConsoleWithoutInjectedStore =
     !deps?.quotaStore && driver === "console" && env.NODE_ENV === "test";
 

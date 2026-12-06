@@ -6,6 +6,7 @@ import {
   buildOtpEmail,
   createConsoleProvider,
   createGmailProvider,
+  isReservedEmailDomain,
   NOTIFICATION_DAILY_BUDGET,
   OTP_BUSY_MESSAGE,
   OTP_DAILY_BUDGET,
@@ -321,5 +322,42 @@ describe("email module (Gmail SMTP + console)", () => {
       )
     ).rejects.toThrow(/timed out/i);
     expect(alwaysTimeoutSendMail).toHaveBeenCalledTimes(2); // Initial + 1 retry
+  });
+
+  it("never attempts delivery to reserved email domains and logs skipped (reserved domain)", async () => {
+    const reserved = [
+      "aarav.nair@students.example.com",
+      "user@example.com",
+      "user@example.org",
+      "user@example.net",
+      "demo@college.test",
+      "bad@domain.invalid",
+      "qa@portal.example",
+    ];
+    for (const addr of reserved) {
+      expect(isReservedEmailDomain(addr)).toBe(true);
+    }
+    expect(isReservedEmailDomain("student@gmail.com")).toBe(false);
+    expect(isReservedEmailDomain("student@college.edu")).toBe(false);
+
+    const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
+    const mockProvider = { name: "gmail" as const, send: vi.fn() };
+    const quotaStore = createInMemoryQuotaStore(0);
+
+    try {
+      for (const addr of reserved) {
+        const res = await sendEmail(
+          { to: addr, subject: "OTP", text: "Code", html: "<p>Code</p>", purpose: "otp" },
+          { provider: mockProvider, quotaStore }
+        );
+        expect(res.delivered).toBe(false);
+        expect(res.skippedReason).toBe("reserved_domain");
+      }
+      expect(mockProvider.send).not.toHaveBeenCalled();
+      expect(quotaStore.records).toHaveLength(0);
+      expect(infoSpy).toHaveBeenCalledWith(expect.stringContaining("skipped (reserved domain)"));
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });

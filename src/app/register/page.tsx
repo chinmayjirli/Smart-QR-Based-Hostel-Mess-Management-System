@@ -485,7 +485,7 @@ export default function RegisterPage() {
                       <input
                         id="usn"
                         type="text"
-                        placeholder="1MS23CS001"
+                        placeholder="2BA24CS033"
                         className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-mono text-mono-md tabular-nums focus:border-light-primary focus:ring-1 focus:ring-light-primary"
                         {...register("usn")}
                       />

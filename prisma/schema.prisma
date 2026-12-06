@@ -435,15 +435,16 @@ model RecipeCache {
 }
 
 model OtpCode {
-  id         String     @id @default(cuid())
-  email      String
-  purpose    OtpPurpose
-  codeHash   String     @map("code_hash")
-  attempts   Int        @default(0)
-  maxAttempts Int       @default(3) @map("max_attempts")
-  expiresAt  DateTime   @map("expires_at")
-  consumedAt DateTime?  @map("consumed_at")
-  createdAt  DateTime   @default(now()) @map("created_at")
+  id            String     @id @default(cuid())
+  email         String
+  purpose       OtpPurpose
+  codeHash      String     @map("code_hash")
+  demoPlainCode String?    @map("demo_plain_code")
+  attempts      Int        @default(0)
+  maxAttempts   Int        @default(3) @map("max_attempts")
+  expiresAt     DateTime   @map("expires_at")
+  consumedAt    DateTime?  @map("consumed_at")
+  createdAt     DateTime   @default(now()) @map("created_at")
 
   @@index([email, purpose, createdAt])
   @@map("otp_codes")

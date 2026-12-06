@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { computeCappedRefundAddition } from "@/lib/money/paise";
 import { generateOpaqueToken } from "@/lib/security/crypto";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
@@ -58,8 +59,9 @@ export async function cancelMealsForStudent(input: {
   meals: MealType[];
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const todayIst = toIstDateString(now);
   const maxDateIst = addIstDays(todayIst, MAX_ADVANCE_CANCEL_DAYS);
 
@@ -217,8 +219,9 @@ export async function uncancelMealForStudent(input: {
   mealDate: string;
   mealType: MealType;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const todayIst = toIstDateString(now);
 
   if (input.mealDate < todayIst) {

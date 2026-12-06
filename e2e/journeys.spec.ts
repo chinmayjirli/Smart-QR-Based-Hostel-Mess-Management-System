@@ -53,7 +53,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await expect(studentPage.getByLabel(/Meal Plan/i)).toHaveCount(0);
 
   await studentPage.getByLabel(/Full Name/i).fill("E2E Test Student");
-  await studentPage.getByLabel(/College USN/i).fill("1MS23E2E01");
+  await studentPage.getByLabel(/College USN/i).fill("2BA25CS901");
   await studentPage.getByLabel(/Hostel Room Number/i).fill("A-99");
   await studentPage.getByLabel(/^Phone Number/i).fill("9876543210");
   await studentPage.getByLabel(/^Your Email Address$/i).fill(studentEmail);

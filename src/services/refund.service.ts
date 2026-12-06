@@ -8,6 +8,7 @@ import {
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ConflictError, NotFoundError } from "@/lib/errors";
 import { computeCappedRefundAddition } from "@/lib/money/paise";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { getActiveMealSettings } from "@/services/settings.service";
@@ -178,8 +179,9 @@ export async function processMidPlanLeave(input: {
   referenceNote: string;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const todayIst = toIstDateString(now);
   const tomorrowIst = addIstDays(todayIst, 1);
   const mealSettings = await getActiveMealSettings(todayIst);
@@ -263,6 +265,7 @@ export async function processMidPlanLeave(input: {
           referenceNote: input.referenceNote.trim(),
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );

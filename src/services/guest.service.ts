@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
 import { generateOpaqueToken } from "@/lib/security/crypto";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
@@ -20,8 +21,9 @@ export async function prebookGuestsForStudent(input: {
   paymentMode: PaymentMode;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const todayIst = toIstDateString(now);
 
   if (input.mealDate < todayIst) {
@@ -87,6 +89,7 @@ export async function prebookGuestsForStudent(input: {
       qrCodes,
       qrSecret,
       recordedById: input.userId,
+      createdAt: now,
     },
   });
 
@@ -103,6 +106,7 @@ export async function prebookGuestsForStudent(input: {
       amountPaise: created.amountPaise,
     },
     ipAddress: input.ipAddress,
+    createdAt: now,
   });
 
   return created;
@@ -154,8 +158,9 @@ export async function recordWalkInGuest(input: {
   hostMessId?: string;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   if (input.guestCount < 1 || input.guestCount > 20) {
     throw new BadRequestError("Walk-in guest count must be between 1 and 20.");
   }
@@ -188,6 +193,7 @@ export async function recordWalkInGuest(input: {
       qrCodes: [],
       servedCount: input.guestCount,
       recordedById: input.adminUserId,
+      createdAt: now,
     },
   });
 
@@ -205,6 +211,7 @@ export async function recordWalkInGuest(input: {
       paymentMode: created.paymentMode,
     },
     ipAddress: input.ipAddress,
+    createdAt: now,
   });
 
   return created;

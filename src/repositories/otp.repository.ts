@@ -35,6 +35,7 @@ export const otpRepository = {
     email: string;
     purpose: OtpPurpose;
     codeHash: string;
+    demoPlainCode?: string | null;
     expiresAt: Date;
     maxAttempts?: number;
   }) {
@@ -43,8 +44,28 @@ export const otpRepository = {
         email: data.email,
         purpose: data.purpose,
         codeHash: data.codeHash,
+        demoPlainCode: data.demoPlainCode ?? null,
         expiresAt: data.expiresAt,
         maxAttempts: data.maxAttempts ?? 3,
+      },
+    });
+  },
+
+  async listLatestDemoOtps(limit = 5) {
+    return prisma.otpCode.findMany({
+      where: {
+        demoPlainCode: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      take: limit,
+      select: {
+        id: true,
+        email: true,
+        purpose: true,
+        demoPlainCode: true,
+        expiresAt: true,
+        consumedAt: true,
+        createdAt: true,
       },
     });
   },

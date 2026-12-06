@@ -25,8 +25,32 @@ export function getPhoneEncryptionKeyHex(): string {
   throw new Error("PHONE_ENCRYPTION_KEY must be a 64-character hex string (32 bytes).");
 }
 
-export function isDemoMode(): boolean {
-  return process.env.NODE_ENV !== "production" && process.env.DEMO_MODE === "true";
+export function isDemoMode(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NODE_ENV !== "production" && env.DEMO_MODE === "true";
+}
+
+export function isDemoOtpHelperEnabled(
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  return env.NODE_ENV !== "production" && isDemoMode(env);
+}
+
+export function isDemoSeedAllowed(env: Record<string, string | undefined> = process.env): boolean {
+  return env.NODE_ENV !== "production" && env.DEMO_MODE === "true" && env.DEMO_DATABASE === "true";
+}
+
+export function assertDemoSeedAllowed(
+  actionName: string,
+  env: Record<string, string | undefined> = process.env
+): void {
+  if (env.NODE_ENV === "production") {
+    throw new Error(`Refusing to run ${actionName}: NODE_ENV=production is strictly forbidden.`);
+  }
+  if (env.DEMO_MODE !== "true" || env.DEMO_DATABASE !== "true") {
+    throw new Error(
+      `Refusing to run ${actionName}: both DEMO_MODE=true and DEMO_DATABASE=true must be explicitly set.`
+    );
+  }
 }
 
 function isMissingOrPlaceholder(val: string | undefined): boolean {

@@ -17,6 +17,7 @@ import {
 } from "@/lib/qr/totp";
 import { generateOpaqueToken } from "@/lib/security/crypto";
 import { createSignedPhotoUrl } from "@/lib/storage/photo";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { formatIstDateTime, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
@@ -89,8 +90,9 @@ export async function issueOrGetStudentQrPass(input: {
   mealDate: string;
   mealType: MealType;
   now?: Date;
+  clock?: Clock;
 }) {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const profile = await prisma.studentProfile.findUnique({
     where: { userId: input.userId },
     include: {
@@ -170,6 +172,7 @@ export async function issueOrGetStudentQrPass(input: {
           code: generateOpaqueToken(12),
           secret: generateOpaqueToken(24),
           status: QrPassStatus.ISSUED,
+          issuedAt: now,
         },
       });
     } catch (err) {
@@ -218,8 +221,9 @@ export async function scanQrPass(input: {
   token: string;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }): Promise<ScanResult> {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const parsed = parseRotatingQrToken(input.token);
   if (!parsed) {
     return { verdict: "INVALID", message: "Invalid QR code format." };
@@ -520,8 +524,9 @@ export async function manualLookupAndServeByMessId(input: {
   reason?: string;
   ipAddress: string;
   now?: Date;
+  clock?: Clock;
 }): Promise<ScanResult> {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const normalizedMessId = input.messId.trim().toUpperCase();
 
   const profile = await prisma.studentProfile.findUnique({
@@ -652,6 +657,7 @@ export async function manualLookupAndServeByMessId(input: {
           code: generateOpaqueToken(12),
           secret: generateOpaqueToken(24),
           status: QrPassStatus.ISSUED,
+          issuedAt: now,
         },
       }));
 
@@ -684,6 +690,7 @@ export async function manualLookupAndServeByMessId(input: {
           reason: input.reason!.trim(),
         },
         ipAddress: input.ipAddress,
+        createdAt: now,
       },
       tx
     );

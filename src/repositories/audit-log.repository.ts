@@ -10,6 +10,7 @@ export interface AuditEntryInput {
   beforeJson?: Prisma.InputJsonValue | null;
   afterJson?: Prisma.InputJsonValue | null;
   ipAddress?: string | null;
+  createdAt?: Date;
 }
 
 export const auditLogRepository = {
@@ -24,6 +25,7 @@ export const auditLogRepository = {
         beforeJson: entry.beforeJson ?? Prisma.JsonNull,
         afterJson: entry.afterJson ?? Prisma.JsonNull,
         ipAddress: entry.ipAddress ?? null,
+        ...(entry.createdAt ? { createdAt: entry.createdAt } : {}),
       },
     });
   },

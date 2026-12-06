@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { registerFieldsSchema } from "@/lib/validation/auth";
+import { registerFieldsSchema, usnSchema } from "@/lib/validation/auth";
 import { getEmailTypoSuggestion } from "@/lib/validation/email-typo";
 
 vi.mock("next/navigation", () => ({
@@ -37,6 +37,25 @@ describe("RegisterPage & registration validation", () => {
       turnstileToken: "token",
     });
     expect(parsed.success).toBe(true);
+  });
+
+  it("validates college USN format strictly while accepting valid guide entries", () => {
+    for (const valid of [
+      "2BA24CS033",
+      "2ba24cs033",
+      "2BA22EC101",
+      "2BA25AI045",
+      "2BA23ME012",
+      "1MS23CS009",
+    ]) {
+      const res = usnSchema.safeParse(valid);
+      expect(res.success).toBe(true);
+    }
+    expect(usnSchema.parse("2ba24cs033")).toBe("2BA24CS033");
+
+    for (const bad of ["ASDF", "2BA24CS", "1234567890", "9ZZ24CS001", "2BA99CS001", "TEST-001"]) {
+      expect(usnSchema.safeParse(bad).success).toBe(false);
+    }
   });
 
   it("detects common email domain typos without blocking submission", () => {

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { isDemoMode, validateStartupEnv } from "@/lib/env";
+import {
+  assertDemoSeedAllowed,
+  isDemoMode,
+  isDemoOtpHelperEnabled,
+  isDemoSeedAllowed,
+  validateStartupEnv,
+} from "@/lib/env";
 
 describe("startup environment validation", () => {
   const validProdEnv: NodeJS.ProcessEnv = {
@@ -61,5 +67,39 @@ describe("startup environment validation", () => {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNode;
       process.env.DEMO_MODE = prevDemo;
     }
+  });
+
+  it("gates demo seed/reset behind DEMO_MODE=true AND DEMO_DATABASE=true and forbids production", () => {
+    expect(
+      isDemoSeedAllowed({ NODE_ENV: "development", DEMO_MODE: "true", DEMO_DATABASE: "true" })
+    ).toBe(true);
+    expect(
+      isDemoSeedAllowed({ NODE_ENV: "development", DEMO_MODE: "true", DEMO_DATABASE: "false" })
+    ).toBe(false);
+    expect(
+      isDemoSeedAllowed({ NODE_ENV: "development", DEMO_MODE: "false", DEMO_DATABASE: "true" })
+    ).toBe(false);
+    expect(
+      isDemoSeedAllowed({ NODE_ENV: "production", DEMO_MODE: "true", DEMO_DATABASE: "true" })
+    ).toBe(false);
+
+    expect(() =>
+      assertDemoSeedAllowed("demo:seed", {
+        NODE_ENV: "development",
+        DEMO_MODE: "true",
+        DEMO_DATABASE: "false",
+      })
+    ).toThrow(/DEMO_DATABASE=true/);
+    expect(() =>
+      assertDemoSeedAllowed("demo:reset", {
+        NODE_ENV: "production",
+        DEMO_MODE: "true",
+        DEMO_DATABASE: "true",
+      })
+    ).toThrow(/production/i);
+
+    expect(isDemoOtpHelperEnabled({ NODE_ENV: "development", DEMO_MODE: "true" })).toBe(true);
+    expect(isDemoOtpHelperEnabled({ NODE_ENV: "development", DEMO_MODE: "false" })).toBe(false);
+    expect(isDemoOtpHelperEnabled({ NODE_ENV: "production", DEMO_MODE: "true" })).toBe(false);
   });
 });

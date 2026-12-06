@@ -1,6 +1,7 @@
 import { OtpPurpose } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import {
+  getLatestDemoOtps,
   issueOtp,
   OTP_EXPIRY_MS,
   OTP_MAX_PER_HOUR,
@@ -9,12 +10,25 @@ import {
   verifyOtp,
 } from "../otp.service";
 
-function createInMemoryOtpRepo(): OtpRepoLike {
+function createInMemoryOtpRepo(): OtpRepoLike & {
+  listLatestDemoOtps: (limit?: number) => Promise<
+    Array<{
+      id: string;
+      email: string;
+      purpose: OtpPurpose;
+      demoPlainCode: string | null;
+      expiresAt: Date;
+      consumedAt: Date | null;
+      createdAt: Date;
+    }>
+  >;
+} {
   const rows: Array<{
     id: string;
     email: string;
     purpose: OtpPurpose;
     codeHash: string;
+    demoPlainCode: string | null;
     attempts: number;
     maxAttempts: number;
     expiresAt: Date;
@@ -43,6 +57,7 @@ function createInMemoryOtpRepo(): OtpRepoLike {
         email: data.email,
         purpose: data.purpose,
         codeHash: data.codeHash,
+        demoPlainCode: data.demoPlainCode ?? null,
         attempts: 0,
         maxAttempts: data.maxAttempts ?? 3,
         expiresAt: data.expiresAt,
@@ -51,6 +66,12 @@ function createInMemoryOtpRepo(): OtpRepoLike {
       };
       rows.push(rec);
       return rec;
+    },
+    async listLatestDemoOtps(limit = 5) {
+      return [...rows]
+        .filter((r) => r.demoPlainCode !== null)
+        .reverse()
+        .slice(0, limit);
     },
     async incrementAttempts(id) {
       const rec = rows.find((r) => r.id === id)!;
@@ -244,6 +265,20 @@ describe("otp.service", () => {
       );
       expect(prodRes.demoOtpCode).toBeUndefined();
       expect(prodRes.devCode).toBeUndefined();
+
+      // Demo OTP feed strictly returns codes only when DEMO_MODE=true and non-production
+      (process.env as Record<string, string | undefined>).NODE_ENV = "development";
+      process.env.DEMO_MODE = "true";
+      const feed = await getLatestDemoOtps(5, otpRepo);
+      expect(feed.length).toBe(2);
+      expect(feed.every((item) => /^\d{6}$/.test(item.code))).toBe(true);
+
+      await expect(
+        getLatestDemoOtps(5, otpRepo, { NODE_ENV: "development", DEMO_MODE: "false" })
+      ).rejects.toThrow(/disabled/i);
+      await expect(
+        getLatestDemoOtps(5, otpRepo, { NODE_ENV: "production", DEMO_MODE: "true" })
+      ).rejects.toThrow(/disabled/i);
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNode;
       process.env.DEMO_MODE = prevDemo;

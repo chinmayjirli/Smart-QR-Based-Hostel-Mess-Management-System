@@ -32,6 +32,7 @@ export const userRepository = {
     photoThumbPath: string;
     photoFullPath: string;
     consentAcceptedAt: Date;
+    submittedAt?: Date;
   }) {
     return prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
@@ -41,6 +42,7 @@ export const userRepository = {
           passwordHash: data.passwordHash,
           role: Role.STUDENT,
           isActive: true,
+          ...(data.submittedAt ? { createdAt: data.submittedAt } : {}),
         },
       });
 
@@ -53,6 +55,7 @@ export const userRepository = {
           photoThumbPath: data.photoThumbPath,
           photoFullPath: data.photoFullPath,
           consentAcceptedAt: data.consentAcceptedAt,
+          ...(data.submittedAt ? { submittedAt: data.submittedAt } : {}),
         },
       });
 

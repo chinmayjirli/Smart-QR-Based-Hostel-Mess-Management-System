@@ -7,9 +7,10 @@ import {
   type SendEmailInput,
   type SendEmailResult,
 } from "@/lib/email";
-import { isDemoMode } from "@/lib/env";
-import { BadRequestError, TooManyRequestsError } from "@/lib/errors";
+import { isDemoMode, isDemoOtpHelperEnabled } from "@/lib/env";
+import { BadRequestError, NotFoundError, TooManyRequestsError } from "@/lib/errors";
 import { generateNumericOtp, sha256Hex, timingSafeEqualStr } from "@/lib/security/crypto";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { otpRepository } from "@/repositories/otp.repository";
 
 export const OTP_EXPIRY_MS = 5 * 60 * 1000; // 5 minutes
@@ -33,7 +34,13 @@ export function hashOtpCode(email: string, purpose: OtpPurpose, code: string): s
 }
 
 export async function issueOtp(
-  input: { email: string; purpose: OtpPurpose; recipientName?: string; now?: Date },
+  input: {
+    email: string;
+    purpose: OtpPurpose;
+    recipientName?: string;
+    now?: Date;
+    clock?: Clock;
+  },
   deps: { otpRepo?: OtpRepoLike; sendEmail?: OtpEmailSender } = {}
 ): Promise<{
   expiresAt: Date;
@@ -43,7 +50,7 @@ export async function issueOtp(
 }> {
   const otpRepo = deps.otpRepo ?? otpRepository;
   const emailSender = deps.sendEmail ?? sendEmail;
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const normalizedEmail = input.email.trim().toLowerCase();
 
   const latest = await otpRepo.findLatestByEmailAndPurpose(normalizedEmail, input.purpose);
@@ -95,6 +102,7 @@ export async function issueOtp(
     email: normalizedEmail,
     purpose: input.purpose,
     codeHash,
+    demoPlainCode: isDemoOtpHelperEnabled() ? code : null,
     expiresAt,
     maxAttempts: OTP_MAX_ATTEMPTS,
   });
@@ -107,11 +115,31 @@ export async function issueOtp(
   };
 }
 
+export async function getLatestDemoOtps(
+  limit = 5,
+  otpRepo: Pick<typeof otpRepository, "listLatestDemoOtps"> = otpRepository,
+  env: Record<string, string | undefined> = process.env
+) {
+  if (!isDemoOtpHelperEnabled(env)) {
+    throw new NotFoundError("Demo OTP helper is disabled.");
+  }
+  const rows = await otpRepo.listLatestDemoOtps(limit);
+  return rows.map((r) => ({
+    id: r.id,
+    email: r.email,
+    purpose: r.purpose,
+    code: r.demoPlainCode ?? "",
+    createdAt: r.createdAt.toISOString(),
+    expiresAt: r.expiresAt.toISOString(),
+    consumed: r.consumedAt !== null,
+  }));
+}
+
 export async function verifyOtp(
-  input: { email: string; purpose: OtpPurpose; code: string; now?: Date },
+  input: { email: string; purpose: OtpPurpose; code: string; now?: Date; clock?: Clock },
   otpRepo: OtpRepoLike = otpRepository
 ): Promise<void> {
-  const now = input.now ?? new Date();
+  const now = resolveNow(input.clock, input.now);
   const normalizedEmail = input.email.trim().toLowerCase();
 
   const latest = await otpRepo.findLatestByEmailAndPurpose(normalizedEmail, input.purpose);

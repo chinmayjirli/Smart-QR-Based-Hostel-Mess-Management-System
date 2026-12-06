@@ -27,6 +27,7 @@ import {
   turnstileVerifier,
 } from "@/lib/security/turnstile";
 import { processStudentPhoto, storeStudentPhotos } from "@/lib/storage/photo";
+import { type Clock, resolveNow } from "@/lib/time/clock";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { userRepository } from "@/repositories/user.repository";
 import { notifyActiveAdminsOfRegistration } from "@/services/notification.service";
@@ -43,13 +44,16 @@ export interface RegisterStudentInput {
   photoBuffer: Buffer | null;
   correctionToken?: string;
   ipAddress: string;
+  now?: Date;
+  clock?: Clock;
 }
 
 export async function registerStudent(
   input: RegisterStudentInput,
   deps: { turnstile?: TurnstileVerifier } = {}
 ) {
-  await enforceIpRateLimit(input.ipAddress, "register", 10, 15 * 60 * 1000);
+  const now = resolveNow(input.clock, input.now);
+  await enforceIpRateLimit(input.ipAddress, "register", 10, 15 * 60 * 1000, now);
   await assertTurnstileValid(
     input.turnstileToken,
     input.ipAddress,
@@ -111,6 +115,7 @@ export async function registerStudent(
         email: normalizedEmail,
         purpose: OtpPurpose.REGISTRATION,
         recipientName: user.name,
+        now,
       });
 
       const nextCorrectionToken = createRegistrationCorrectionToken({
@@ -164,7 +169,8 @@ export async function registerStudent(
     phoneEncrypted,
     photoThumbPath: thumbPath,
     photoFullPath: fullPath,
-    consentAcceptedAt: new Date(),
+    consentAcceptedAt: now,
+    submittedAt: now,
   });
 
   await auditLogRepository.insert({
@@ -179,12 +185,14 @@ export async function registerStudent(
       approvalStatus: profile.approvalStatus,
     },
     ipAddress: input.ipAddress,
+    createdAt: now,
   });
 
   const otpRes = await issueOtp({
     email: normalizedEmail,
     purpose: OtpPurpose.REGISTRATION,
     recipientName: user.name,
+    now,
   });
 
   await notifyActiveAdminsOfRegistration({
@@ -215,8 +223,11 @@ export async function verifyRegistrationOtp(input: {
   email: string;
   code: string;
   ipAddress: string;
+  now?: Date;
+  clock?: Clock;
 }) {
-  await enforceIpRateLimit(input.ipAddress, "otp_verify", 20, 15 * 60 * 1000);
+  const now = resolveNow(input.clock, input.now);
+  await enforceIpRateLimit(input.ipAddress, "otp_verify", 20, 15 * 60 * 1000, now);
   const normalizedEmail = input.email.trim().toLowerCase();
 
   const user = await userRepository.findByEmail(normalizedEmail);
@@ -228,9 +239,10 @@ export async function verifyRegistrationOtp(input: {
     email: normalizedEmail,
     purpose: OtpPurpose.REGISTRATION,
     code: input.code,
+    now,
   });
 
-  await userRepository.markEmailVerified(user.id, new Date());
+  await userRepository.markEmailVerified(user.id, now);
 
   await auditLogRepository.insert({
     actorId: user.id,
@@ -239,12 +251,14 @@ export async function verifyRegistrationOtp(input: {
     targetType: "User",
     targetId: user.id,
     ipAddress: input.ipAddress,
+    createdAt: now,
   });
 
   const session = createSessionToken({
     userId: user.id,
     role: user.role,
     sessionVersion: user.sessionVersion,
+    now,
   });
 
   return {

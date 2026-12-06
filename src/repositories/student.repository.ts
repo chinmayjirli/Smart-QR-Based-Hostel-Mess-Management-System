@@ -123,6 +123,7 @@ export const studentRepository = {
       endDate: string;
       graceDays: number;
       approvedById: string;
+      approvedAt?: Date;
     },
     tx: Prisma.TransactionClient
   ) {

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PaymentMode, PlanType } from "@prisma/client";
 import { RefreshCw } from "lucide-react";
-import { AdminShell } from "@/components/layout/admin-shell";
+import { DemoOtpCard } from "@/components/admin/demo-otp-card";
+import { AdminShell, type AdminRuntimeStatus } from "@/components/layout/admin-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,9 +40,19 @@ interface DashboardSummaryDto {
   pendingApprovalsCount: number;
   pendingOver24hCount: number;
   unreadComplaintsCount: number;
+  expiringWithin5DaysCount?: number;
+  inGraceCount?: number;
+  expiredPastGraceCount?: number;
   todayCounts: Array<{
     mealType: string;
+    eligibleCount: number;
+    cancelledCount: number;
+    prebookedGuests: number;
+    walkInBuffer: number;
     prepCount: number;
+    lateCancellations: number;
+    lateAdditions: number;
+    walkInActual: number;
     effectiveServeCount: number;
   }>;
   expiringSoon: Array<{
@@ -55,11 +66,16 @@ interface DashboardSummaryDto {
   }>;
 }
 
-export default function AdminApprovalQueuePage() {
+export default function AdminApprovalQueuePage({
+  showDemoOtpHelper = false,
+}: {
+  showDemoOtpHelper?: boolean;
+}) {
   const router = useRouter();
   const [students, setStudents] = useState<PendingStudentItem[]>([]);
   const [plans, setPlans] = useState<PlanRecord[]>([]);
   const [dashboard, setDashboard] = useState<DashboardSummaryDto | null>(null);
+  const [runtimeStatus, setRuntimeStatus] = useState<AdminRuntimeStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,8 +135,21 @@ export default function AdminApprovalQueuePage() {
     const onQueueRefresh = () => {
       void loadQueue();
     };
+    const onAdminStatus = (e: Event) => {
+      const detail = (e as CustomEvent<AdminRuntimeStatus>).detail;
+      if (detail) setRuntimeStatus(detail);
+    };
+    if (typeof window !== "undefined") {
+      const initialStatus = (window as unknown as { __messmateAdminStatus?: AdminRuntimeStatus })
+        .__messmateAdminStatus;
+      if (initialStatus) setRuntimeStatus(initialStatus);
+    }
     window.addEventListener("messmate:admin-queue-refresh", onQueueRefresh);
-    return () => window.removeEventListener("messmate:admin-queue-refresh", onQueueRefresh);
+    window.addEventListener("messmate:admin-status", onAdminStatus);
+    return () => {
+      window.removeEventListener("messmate:admin-queue-refresh", onQueueRefresh);
+      window.removeEventListener("messmate:admin-status", onAdminStatus);
+    };
   }, [loadQueue]);
 
   const openApprove = (s: PendingStudentItem) => {
@@ -187,10 +216,17 @@ export default function AdminApprovalQueuePage() {
   const totalExpected = dashboard?.todayCounts.reduce((acc, c) => acc + c.prepCount, 0) ?? 0;
   const totalEffective =
     dashboard?.todayCounts.reduce((acc, c) => acc + c.effectiveServeCount, 0) ?? 0;
-  const totalCancelled = Math.max(0, totalExpected - totalEffective);
+  const totalCancelled =
+    dashboard?.todayCounts.reduce(
+      (acc, c) => acc + (c.cancelledCount ?? 0) + (c.lateCancellations ?? 0),
+      0
+    ) ?? 0;
   const effectivePct = totalExpected > 0 ? Math.round((totalEffective / totalExpected) * 100) : 100;
   const ringCircumference = 314;
-  const ringOffset = ringCircumference - (effectivePct / 100) * ringCircumference;
+  const ringOffset = ringCircumference - Math.min(1, effectivePct / 100) * ringCircumference;
+
+  const isLiveOk = runtimeStatus?.pollState === "live" && runtimeStatus?.healthOk !== false;
+  const isChecking = !runtimeStatus || runtimeStatus.pollState === "checking";
 
   return (
     <AdminShell>
@@ -201,21 +237,47 @@ export default function AdminApprovalQueuePage() {
             <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
               MessMate Live Operations
             </h1>
-            <p className="font-body text-sm text-light-on-surface-variant tabular-nums">
+            <p className="font-body text-sm text-light-on-surface-variant">
               {dashboard ? `${dashboard.todayIst} (IST) · ` : ""}Pending student verification queue,
               daily meal prep counts, and plan renewals.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-success-container shadow-sm">
+            <span
+              data-testid="admin-live-status-pill"
+              title="Reflects real database connectivity and polling freshness"
+              className={
+                isChecking
+                  ? "inline-flex items-center gap-1.5 rounded-full bg-light-surface-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-surface-variant shadow-sm"
+                  : isLiveOk
+                    ? "inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-success-container shadow-sm"
+                    : "inline-flex items-center gap-1.5 rounded-full bg-light-warning-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-warning-container shadow-sm"
+              }
+            >
               <span
                 className="relative flex h-2 w-2 items-center justify-center"
                 aria-hidden="true"
               >
-                <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+                {isLiveOk && (
+                  <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                )}
+                <span
+                  className={
+                    isChecking
+                      ? "relative inline-flex h-2 w-2 rounded-full bg-light-outline"
+                      : isLiveOk
+                        ? "relative inline-flex h-2 w-2 rounded-full bg-light-success"
+                        : "relative inline-flex h-2 w-2 rounded-full bg-light-warning"
+                  }
+                />
               </span>
-              <span>IST Read-Time Active</span>
+              <span>
+                {isChecking
+                  ? "Connecting..."
+                  : isLiveOk
+                    ? `Live${runtimeStatus?.istTime ? ` · ${runtimeStatus.istTime}` : ""}`
+                    : "Reconnecting"}
+              </span>
             </span>
             <Button
               type="button"
@@ -230,6 +292,8 @@ export default function AdminApprovalQueuePage() {
           </div>
         </header>
 
+        {showDemoOtpHelper && process.env.NODE_ENV !== "production" && <DemoOtpCard />}
+
         {dashboard && (
           <>
             {/* Row 1: Mess Pulse Radial + Attention Center + Kitchen Prep */}
@@ -237,7 +301,10 @@ export default function AdminApprovalQueuePage() {
               {/* Mess Pulse Radial Card (4 cols) */}
               <div className="lg:col-span-4 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                  <h2
+                    className="font-headline text-headline-sm text-light-on-surface"
+                    title="Ratio of today's effective serves to kitchen prep base across Breakfast, Lunch & Dinner"
+                  >
                     Mess Pulse
                   </h2>
                   <span className="rounded-full bg-light-success-container px-2.5 py-0.5 font-label text-label-sm text-light-on-success-container tabular-nums">
@@ -277,7 +344,10 @@ export default function AdminApprovalQueuePage() {
                     </div>
                   </div>
                   <div className="flex flex-col gap-gutter-xs">
-                    <div className="flex flex-col">
+                    <div
+                      className="flex flex-col"
+                      title="Eligible students minus pre-cutoff cancellations, plus pre-booked guests & walk-in buffer"
+                    >
                       <span className="font-label text-label-sm text-light-on-surface-variant">
                         Prep Base
                       </span>
@@ -285,7 +355,10 @@ export default function AdminApprovalQueuePage() {
                         {totalExpected}
                       </span>
                     </div>
-                    <div className="flex flex-col">
+                    <div
+                      className="flex flex-col"
+                      title="Prep base adjusted for post-cutoff admin changes and recorded walk-ins"
+                    >
                       <span className="font-label text-label-sm text-light-on-surface-variant">
                         Effective Serve
                       </span>
@@ -293,7 +366,10 @@ export default function AdminApprovalQueuePage() {
                         {totalEffective}
                       </span>
                     </div>
-                    <div className="flex flex-col">
+                    <div
+                      className="flex flex-col"
+                      title="Total student meal cancellations recorded today (pre-cutoff + admin late-cancels)"
+                    >
                       <span className="font-label text-label-sm text-light-on-surface-variant">
                         Cancelled
                       </span>
@@ -318,7 +394,10 @@ export default function AdminApprovalQueuePage() {
                     variant={dashboard.pendingOver24hCount > 0 ? "warning" : "outline"}
                     className="tabular-nums"
                   >
-                    {dashboard.pendingApprovalsCount + dashboard.unreadComplaintsCount} Items
+                    {dashboard.pendingApprovalsCount +
+                      dashboard.unreadComplaintsCount +
+                      dashboard.expiringSoon.length}{" "}
+                    Items
                   </Badge>
                 </div>
 
@@ -379,15 +458,12 @@ export default function AdminApprovalQueuePage() {
                       />
                       <div className="flex flex-col min-w-0">
                         <span className="font-label text-label-md text-light-on-surface tabular-nums">
-                          Plans Expiring Soon / Grace: {dashboard.expiringSoon.length}
+                          Plans Expiring / Grace / Expired: {dashboard.expiringSoon.length}
                         </span>
-                        <span className="font-label text-label-sm text-light-on-surface-variant truncate">
-                          {(() => {
-                            const firstExpiring = dashboard.expiringSoon[0];
-                            return firstExpiring
-                              ? `${firstExpiring.name} (${firstExpiring.messId ?? "—"}) · ${firstExpiring.lifecycleState}`
-                              : "All active plans healthy.";
-                          })()}
+                        <span className="font-label text-label-sm text-light-on-surface-variant truncate tabular-nums">
+                          {dashboard.expiringSoon.length > 0
+                            ? `${dashboard.expiringWithin5DaysCount ?? 0} expiring <=5d · ${dashboard.inGraceCount ?? 0} grace · ${dashboard.expiredPastGraceCount ?? 0} expired`
+                            : "All active plans healthy."}
                         </span>
                       </div>
                     </div>

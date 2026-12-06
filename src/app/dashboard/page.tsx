@@ -274,7 +274,7 @@ export default function StudentDashboardPage() {
                     Review
                   </span>
                 </h1>
-                <p className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose text-pretty mm-subtitle-glide">
+                <p className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose mm-subtitle-glide">
                   Your email OTP is verified. Complete offline Cash/UPI verification so the hostel
                   warden can activate your MessMate QR pass.
                 </p>

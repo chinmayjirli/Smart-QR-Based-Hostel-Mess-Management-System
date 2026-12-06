@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
+import { isDemoMode } from "@/lib/env";
 import { handleApiError } from "@/lib/errors";
 import { enforceIpRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -28,7 +29,7 @@ export async function GET() {
     await enforceIpRateLimit(`admin_notif:${user.id}`, "admin_notif", 120, 60 * 1000);
 
     const summary = await getAdminNotificationSummary(user.id);
-    return NextResponse.json(summary, { headers: NO_STORE_HEADERS });
+    return NextResponse.json({ ...summary, demoMode: isDemoMode() }, { headers: NO_STORE_HEADERS });
   } catch (err) {
     return handleApiError(err);
   }

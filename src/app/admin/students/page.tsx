@@ -40,6 +40,8 @@ export default function AdminStudentsPage() {
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 15;
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -74,6 +76,7 @@ export default function AdminStudentsPage() {
     }
     const json = (await res.json()) as { students?: StudentRow[] };
     setStudents(json.students ?? []);
+    setPage(1);
   }, [router, search, statusFilter]);
 
   useEffect(() => {
@@ -268,7 +271,7 @@ export default function AdminStudentsPage() {
         {message && <Alert variant="success">{message}</Alert>}
 
         <div className="grid gap-4">
-          {students.map((s) => (
+          {students.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((s) => (
             <Card key={s.id}>
               <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-start justify-between gap-4">
@@ -541,6 +544,40 @@ export default function AdminStudentsPage() {
             </Card>
           ))}
         </div>
+
+        {students.length > PAGE_SIZE && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-light-outline-variant bg-light-surface px-4 py-3 text-xs">
+            <span className="font-body text-light-on-surface-variant tabular-nums">
+              Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, students.length)} of{" "}
+              {students.length} students
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </Button>
+              <span className="font-label font-semibold tabular-nums">
+                Page {page} of {Math.ceil(students.length / PAGE_SIZE)}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={page >= Math.ceil(students.length / PAGE_SIZE)}
+                onClick={() =>
+                  setPage((p) => Math.min(Math.ceil(students.length / PAGE_SIZE), p + 1))
+                }
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </AdminShell>
   );

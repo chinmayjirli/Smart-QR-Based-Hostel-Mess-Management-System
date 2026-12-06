@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Menu, UtensilsCrossed, X } from "lucide-react";
+import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { MessMateBackdrop } from "@/components/layout/messmate-backdrop";
 import { Button } from "@/components/ui/button";
 
@@ -32,11 +33,26 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
   const pathname = usePathname();
+
+  useEffect(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { demoMode?: boolean } | null) => {
+        if (json && typeof json.demoMode === "boolean") {
+          setDemoMode(json.demoMode);
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface-subtle text-light-on-surface">
       <MessMateBackdrop />
+      <div className="relative z-40">
+        <DemoModeBanner active={demoMode} />
+      </div>
 
       <header className="sticky top-0 z-40 w-full border-b border-light-outline-variant bg-light-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">

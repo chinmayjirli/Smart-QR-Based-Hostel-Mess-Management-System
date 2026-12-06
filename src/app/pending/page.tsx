@@ -20,21 +20,24 @@ interface StudentStatusPayload {
   suspensionReason: string | null;
   submittedAt: string;
   photoThumbUrl: string;
+  demoMode?: boolean;
 }
 
 const DEFAULT_POLL_MS = 10_000;
+const DEMO_POLL_MS = 5_000;
 
-function resolvePollMs(): number {
+function resolvePollMs(demoMode: boolean): number {
   const raw = Number(process.env.NEXT_PUBLIC_PENDING_POLL_MS ?? "");
   if (Number.isFinite(raw) && raw >= 200) {
     return raw;
   }
-  return DEFAULT_POLL_MS;
+  return demoMode ? DEMO_POLL_MS : DEFAULT_POLL_MS;
 }
 
 export default function PendingStatusPage() {
   const router = useRouter();
   const [data, setData] = useState<StudentStatusPayload | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
   const [loading, setLoading] = useState(true);
   const [checking, setChecking] = useState(false);
   const [lastChecked, setLastChecked] = useState<string>("");
@@ -69,6 +72,9 @@ export default function PendingStatusPage() {
       }
 
       setData(json);
+      if (typeof json.demoMode === "boolean") {
+        setDemoMode(json.demoMode);
+      }
       setLastChecked(formatIstDateTime(new Date()));
       setReapplyName((prev) => prev || json.name);
       setReapplyUsn((prev) => prev || (json.usn ?? json.releasedUsn ?? ""));
@@ -95,7 +101,7 @@ export default function PendingStatusPage() {
   }, [router]);
 
   useEffect(() => {
-    const baseMs = resolvePollMs();
+    const baseMs = resolvePollMs(demoMode);
     let cancelled = false;
 
     const stopPolling = () => {
@@ -144,7 +150,7 @@ export default function PendingStatusPage() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onFocus);
     };
-  }, [fetchStatus]);
+  }, [demoMode, fetchStatus]);
 
   const handleReapply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -228,7 +234,7 @@ export default function PendingStatusPage() {
                 <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface text-balance">
                   Account Under Review
                 </h1>
-                <p className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose text-pretty">
+                <p className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose">
                   Hello {data.name}, your email OTP is verified. Complete offline Cash/UPI
                   verification so the hostel warden can activate your MessMate QR pass.
                 </p>

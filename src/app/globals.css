@@ -111,6 +111,12 @@
 
   body {
     @apply bg-light-surface-subtle text-light-on-surface font-body antialiased;
+    word-spacing: normal;
+  }
+
+  p,
+  .font-body {
+    word-spacing: normal;
   }
 }
 

@@ -59,7 +59,7 @@ export const studentRepository = {
             }
           : {}),
       },
-      orderBy: [{ submittedAt: "asc" }],
+      orderBy: [{ submittedAt: filters.status === ApprovalStatus.PENDING ? "desc" : "asc" }],
       include: {
         user: {
           select: {

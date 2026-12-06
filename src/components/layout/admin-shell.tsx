@@ -21,6 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import { Button } from "@/components/ui/button";
 
@@ -50,11 +51,19 @@ interface AdminNotificationItem {
 }
 
 const DEFAULT_ADMIN_POLL_MS = 15_000;
+const DEMO_ADMIN_POLL_MS = 5_000;
 
-function resolveAdminPollMs(): number {
+function resolveAdminPollMs(demoMode: boolean): number {
   const raw = Number(process.env.NEXT_PUBLIC_ADMIN_POLL_MS ?? "");
   if (Number.isFinite(raw) && raw >= 200) return raw;
-  return DEFAULT_ADMIN_POLL_MS;
+  return demoMode ? DEMO_ADMIN_POLL_MS : DEFAULT_ADMIN_POLL_MS;
+}
+
+export interface AdminRuntimeStatus {
+  pollState: "checking" | "live" | "reconnecting";
+  healthOk: boolean | null;
+  istTime: string | null;
+  demoMode: boolean;
 }
 
 export function AdminShell({
@@ -72,24 +81,78 @@ export function AdminShell({
   const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
   const [bellOpen, setBellOpen] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
+  const [healthOk, setHealthOk] = useState<boolean | null>(null);
+  const [istTime, setIstTime] = useState<string | null>(null);
+  const [pollState, setPollState] = useState<"checking" | "live" | "reconnecting">("checking");
 
   const seenIdsRef = useRef<Set<string> | null>(null);
   const prevPendingRef = useRef<number | null>(null);
   const bellRef = useRef<HTMLDivElement | null>(null);
+  const lastPollOkAtRef = useRef<number | null>(null);
+
+  const emitStatus = useCallback((next: AdminRuntimeStatus) => {
+    if (typeof window !== "undefined") {
+      (window as unknown as { __messmateAdminStatus?: AdminRuntimeStatus }).__messmateAdminStatus =
+        next;
+      window.dispatchEvent(new CustomEvent("messmate:admin-status", { detail: next }));
+    }
+  }, []);
 
   const pollNotifications = useCallback(async () => {
+    const activePollMs = resolveAdminPollMs(demoMode);
     try {
-      const res = await fetch("/api/admin/notifications", { cache: "no-store" });
-      if (res.status === 401) {
+      const [notifRes, healthRes] = await Promise.all([
+        fetch("/api/admin/notifications", { cache: "no-store" }),
+        fetch("/api/health", { cache: "no-store" }),
+      ]);
+      if (notifRes.status === 401) {
         router.push("/login?expired=1");
         return;
       }
-      if (!res.ok) return;
-      const json = (await res.json()) as {
+
+      let nextHealthOk: boolean | null = healthOk;
+      let nextIstTime = istTime;
+      let nextDemoMode = demoMode;
+
+      if (healthRes.ok) {
+        const hJson = (await healthRes.json()) as {
+          ok?: boolean;
+          demoMode?: boolean;
+          istTime?: string;
+        };
+        nextHealthOk = hJson.ok === true;
+        nextIstTime = hJson.istTime ?? null;
+        if (typeof hJson.demoMode === "boolean") {
+          nextDemoMode = hJson.demoMode;
+        }
+      } else {
+        nextHealthOk = false;
+      }
+
+      if (!notifRes.ok) {
+        setPollState("reconnecting");
+        setHealthOk(nextHealthOk);
+        setIstTime(nextIstTime);
+        setDemoMode(nextDemoMode);
+        emitStatus({
+          pollState: "reconnecting",
+          healthOk: nextHealthOk,
+          istTime: nextIstTime,
+          demoMode: nextDemoMode,
+        });
+        return;
+      }
+
+      const json = (await notifRes.json()) as {
         notifications?: AdminNotificationItem[];
         unreadCount?: number;
         pendingApprovalsCount?: number;
+        demoMode?: boolean;
       };
+      if (typeof json.demoMode === "boolean") {
+        nextDemoMode = json.demoMode;
+      }
       const items = json.notifications ?? [];
       const nextUnread = json.unreadCount ?? 0;
       const nextPending = json.pendingApprovalsCount ?? 0;
@@ -111,13 +174,34 @@ export function AdminShell({
       }
       prevPendingRef.current = nextPending;
 
+      lastPollOkAtRef.current = Date.now();
       setNotifications(items);
       setUnreadCount(nextUnread);
       setPendingApprovalsCount(nextPending);
+      setDemoMode(nextDemoMode);
+      setHealthOk(nextHealthOk);
+      setIstTime(nextIstTime);
+      setPollState("live");
+      emitStatus({
+        pollState: "live",
+        healthOk: nextHealthOk,
+        istTime: nextIstTime,
+        demoMode: nextDemoMode,
+      });
     } catch {
-      // Transient network hiccup; next poll will recover
+      const stale =
+        lastPollOkAtRef.current === null ||
+        Date.now() - lastPollOkAtRef.current > activePollMs + 2000;
+      const nextState = stale ? "reconnecting" : "live";
+      setPollState(nextState);
+      emitStatus({
+        pollState: nextState,
+        healthOk: false,
+        istTime,
+        demoMode,
+      });
     }
-  }, [router]);
+  }, [demoMode, emitStatus, healthOk, istTime, router]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -128,7 +212,7 @@ export function AdminShell({
   }, [pendingApprovalsCount]);
 
   useEffect(() => {
-    const intervalMs = resolveAdminPollMs();
+    const intervalMs = resolveAdminPollMs(demoMode);
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const startPolling = () => {
@@ -136,6 +220,12 @@ export function AdminShell({
       timer = setInterval(() => {
         if (!document.hidden) {
           void pollNotifications();
+        }
+        if (
+          lastPollOkAtRef.current !== null &&
+          Date.now() - lastPollOkAtRef.current > intervalMs + 2500
+        ) {
+          setPollState("reconnecting");
         }
       }, intervalMs);
     };
@@ -172,7 +262,7 @@ export function AdminShell({
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
     };
-  }, [pollNotifications]);
+  }, [demoMode, pollNotifications]);
 
   useEffect(() => {
     if (!bellOpen) return;
@@ -234,6 +324,9 @@ export function AdminShell({
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface text-light-on-surface">
       <StitchBackdropLayer mobileBg="/images/admin-bg.png" desktopBg="/images/admin-bg.png" />
+      <div className="relative z-30">
+        <DemoModeBanner active={demoMode} />
+      </div>
 
       {/* Mobile Drawer */}
       {drawerOpen && (
@@ -368,13 +461,25 @@ export function AdminShell({
                 <span className="text-[11px] font-semibold text-light-on-surface">
                   API &amp; DB Health
                 </span>
-                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-success">
-                  <span className="h-2 w-2 rounded-full bg-light-success" aria-hidden="true" />
-                  Synced
-                </span>
+                {healthOk === null ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-on-surface-variant">
+                    <span className="h-2 w-2 rounded-full bg-light-outline" aria-hidden="true" />
+                    Checking...
+                  </span>
+                ) : healthOk && pollState === "live" ? (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-success">
+                    <span className="h-2 w-2 rounded-full bg-light-success" aria-hidden="true" />
+                    Connected
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-light-warning">
+                    <span className="h-2 w-2 rounded-full bg-light-warning" aria-hidden="true" />
+                    {healthOk ? "Reconnecting" : "Unreachable"}
+                  </span>
+                )}
               </div>
               <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                IST Read-Time Active
+                {istTime ?? "Checking server IST time..."}
               </span>
             </div>
 

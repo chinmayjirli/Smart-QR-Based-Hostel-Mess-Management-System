@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 
 const HEADLINES = [
   "Smart hostel dining, simplified.",
@@ -16,7 +17,13 @@ const QUOTES = [
   '"Plan your week\'s meals in seconds with live breakfast, lunch & dinner updates."',
 ];
 
-export function WelcomeHero({ signedInHomeRoute = null }: { signedInHomeRoute?: string | null }) {
+export function WelcomeHero({
+  signedInHomeRoute = null,
+  demoMode = false,
+}: {
+  signedInHomeRoute?: string | null;
+  demoMode?: boolean;
+}) {
   const router = useRouter();
   const [hIdx, setHIdx] = useState(1);
   const [qIdx, setQIdx] = useState(0);
@@ -213,6 +220,9 @@ export function WelcomeHero({ signedInHomeRoute = null }: { signedInHomeRoute?: 
 
       {/* Top Accent Bar */}
       <div className="relative z-10 h-1 w-full bg-light-primary-container" aria-hidden="true" />
+      <div className="relative z-20">
+        <DemoModeBanner active={demoMode} />
+      </div>
 
       {/* Top Navigation Bar */}
       <header className="relative z-10 w-full bg-light-surface/90 border-b border-light-outline-variant">
@@ -337,7 +347,7 @@ export function WelcomeHero({ signedInHomeRoute = null }: { signedInHomeRoute?: 
 
             <p
               data-design-text-token="body-lg"
-              className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant lg:text-light-on-surface max-w-prose text-pretty mm-subtitle-glide"
+              className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant lg:text-light-on-surface max-w-prose mm-subtitle-glide"
             >
               Check live breakfast, lunch, and dinner timings, present your instant mess QR pass at
               the counter, and cancel upcoming meals in one tap.

@@ -1,6 +1,7 @@
 import { ApprovalStatus, Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth/session";
+import { isDemoMode } from "@/lib/env";
 import { handleApiError, NotFoundError } from "@/lib/errors";
 import { enforceIpRateLimit } from "@/lib/security/rate-limit";
 import { createSignedPhotoUrl } from "@/lib/storage/photo";
@@ -38,6 +39,7 @@ export async function GET() {
           profile.approvalStatus === ApprovalStatus.SUSPENDED ? profile.suspensionReason : null,
         submittedAt: profile.submittedAt,
         photoThumbUrl,
+        demoMode: isDemoMode(),
       },
       {
         headers: {

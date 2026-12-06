@@ -389,32 +389,45 @@ export async function getAdminDashboardSummary(now: Date = new Date()) {
     isPendingOver24Hours(p.submittedAt, now)
   ).length;
 
-  const expiringSoon = approvedProfiles
-    .map((p) => {
-      const sub = selectEffectiveSubscription(p.subscriptions, todayIst);
-      const lc = computePlanLifecycleState(sub, todayIst);
-      return {
-        studentProfileId: p.id,
-        name: p.user.name,
-        messId: p.messId,
-        endDate: sub?.endDate ?? null,
-        lifecycleState: lc.state,
-        daysUntilEnd: lc.daysUntilEnd,
-        renewalRequested: Boolean(p.renewalRequestedAt),
-      };
-    })
-    .filter(
-      (x) =>
-        x.lifecycleState === "GRACE" ||
-        x.lifecycleState === "EXPIRED" ||
-        (x.daysUntilEnd !== null && x.daysUntilEnd <= 5)
-    );
+  const lifecycleList = approvedProfiles.map((p) => {
+    const sub = selectEffectiveSubscription(p.subscriptions, todayIst);
+    const lc = computePlanLifecycleState(sub, todayIst);
+    return {
+      studentProfileId: p.id,
+      name: p.user.name,
+      messId: p.messId,
+      endDate: sub?.endDate ?? null,
+      lifecycleState: lc.state,
+      daysUntilEnd: lc.daysUntilEnd,
+      renewalRequested: Boolean(p.renewalRequestedAt),
+    };
+  });
+
+  const expiringWithin5DaysCount = lifecycleList.filter(
+    (x) =>
+      x.lifecycleState === "ACTIVE" &&
+      x.daysUntilEnd !== null &&
+      x.daysUntilEnd >= 0 &&
+      x.daysUntilEnd <= 5
+  ).length;
+  const inGraceCount = lifecycleList.filter((x) => x.lifecycleState === "GRACE").length;
+  const expiredPastGraceCount = lifecycleList.filter((x) => x.lifecycleState === "EXPIRED").length;
+
+  const expiringSoon = lifecycleList.filter(
+    (x) =>
+      x.lifecycleState === "GRACE" ||
+      x.lifecycleState === "EXPIRED" ||
+      (x.daysUntilEnd !== null && x.daysUntilEnd <= 5)
+  );
 
   return {
     todayIst,
     pendingApprovalsCount: pendingProfiles.length,
     pendingOver24hCount,
     unreadComplaintsCount,
+    expiringWithin5DaysCount,
+    inGraceCount,
+    expiredPastGraceCount,
     todayCounts,
     expiringSoon,
   };

@@ -7,6 +7,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
+import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { Alert } from "@/components/ui/alert";
 import { PasswordInput } from "@/components/ui/password-input";
 import { registerFieldsSchema } from "@/lib/validation/auth";
@@ -28,6 +29,16 @@ export default function RegisterPage() {
   const [secondsLeft, setSecondsLeft] = useState(60);
   const [submitting, setSubmitting] = useState(false);
   const [transitionToast, setTransitionToast] = useState<string | null>(null);
+  const [demoMode, setDemoMode] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/health", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { demoMode?: boolean } | null) => {
+        if (json && typeof json.demoMode === "boolean") setDemoMode(json.demoMode);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const {
     register,
@@ -269,6 +280,9 @@ export default function RegisterPage() {
 
       {/* Top Accent Bar */}
       <div className="relative z-10 h-1 w-full bg-light-primary-container" aria-hidden="true" />
+      <div className="relative z-20">
+        <DemoModeBanner active={demoMode} />
+      </div>
 
       <div className="relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg gap-gutter-lg lg:gap-gutter-xl">
         {/* Top Brand Header */}
@@ -373,7 +387,7 @@ export default function RegisterPage() {
             </h1>
             <p
               data-design-text-token="body-lg"
-              className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose text-pretty mm-subtitle-glide"
+              className="font-body text-body-md lg:text-body-lg text-light-on-surface max-w-prose mm-subtitle-glide"
             >
               {step === 2
                 ? "Enter the 6-digit verification code sent to your hostel student email address."

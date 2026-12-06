@@ -1,7 +1,7 @@
 import { MealType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { normalizeDishList, resolveMealMenuFromRecords } from "../menu.service";
-import { FOURTEEN_DAY_VEG_MENU } from "../../../../prisma/mess-menu";
+import { FOURTEEN_DAY_VEG_MENU } from "../../../prisma/mess-menu";
 
 describe("menu.service precedence & normalization", () => {
   it("normalizes and deduplicates veg dish names", () => {
@@ -85,6 +85,7 @@ describe("menu.service precedence & normalization", () => {
 describe("official 14-day MessMate demo menu", () => {
   it("contains exactly 14 days with breakfast, lunch, and dinner for every day", () => {
     expect(FOURTEEN_DAY_VEG_MENU).toHaveLength(42);
+    expect(FOURTEEN_DAY_VEG_MENU.filter((entry) => entry.dishes.length > 0)).toHaveLength(41);
     for (let dayIndex = 0; dayIndex < 14; dayIndex++) {
       for (const mealType of [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER]) {
         expect(
@@ -102,6 +103,7 @@ describe("official 14-day MessMate demo menu", () => {
         (entry) => entry.dayIndex === dayIndex && entry.mealType === mealType
       )?.dishes;
 
+    expect(dishes(6, MealType.BREAKFAST)).toEqual([]);
     expect(dishes(1, MealType.DINNER)).toEqual([
       "Vegetable Khichdi",
       "Cucumber Raita",
@@ -109,6 +111,7 @@ describe("official 14-day MessMate demo menu", () => {
     ]);
     expect(dishes(4, MealType.DINNER)).toEqual(["Tomato Bath", "Cucumber Raita"]);
     expect(dishes(5, MealType.DINNER)).toEqual(["Vegetable Pulao", "Curd", "Papad"]);
+    expect(dishes(4, MealType.DINNER)).toEqual(["Tomato Bath", "Cucumber Raita"]);
     expect(dishes(8, MealType.DINNER)).toEqual([
       "Chapati",
       "Aloo Matar Masala",

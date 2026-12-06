@@ -13,7 +13,6 @@ import sharp from "sharp";
 import { generateOpaqueToken, hashPassword, encryptPhone } from "../src/lib/security/crypto";
 import { processStudentPhoto, storeStudentPhotos } from "../src/lib/storage/photo";
 import { addIstDays, istDateTimeToUtcDate, toIstDateString } from "../src/lib/time/ist";
-import { normalizeDishList } from "../src/services/menu.service";
 import { FOURTEEN_DAY_VEG_MENU, MENU_CYCLE_ANCHOR_DATE } from "./mess-menu";
 
 const DUMMY_STUDENTS = [

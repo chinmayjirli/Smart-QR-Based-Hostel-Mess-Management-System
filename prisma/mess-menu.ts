@@ -20,7 +20,8 @@ export const FOURTEEN_DAY_VEG_MENU: Array<{ dayIndex: number; mealType: MealType
   { dayIndex: 5, mealType: MealType.BREAKFAST, dishes: ["Set Dosa", "Vegetable Sagu"] },
   { dayIndex: 5, mealType: MealType.LUNCH, dishes: ["Rice", "Chapati", "Dal", "Brinjal Palya", "Rasam"] },
   { dayIndex: 5, mealType: MealType.DINNER, dishes: ["Vegetable Pulao", "Curd", "Papad"] },
-  { dayIndex: 6, mealType: MealType.BREAKFAST, dishes: ["Poori", "Potato Sagu"] },
+  // The user asked to replace this breakfast; exact replacement is not yet confirmed.
+  { dayIndex: 6, mealType: MealType.BREAKFAST, dishes: [] },
   { dayIndex: 6, mealType: MealType.LUNCH, dishes: ["Veg Biryani", "Chapati", "Onion Raita", "Sweet"] },
   { dayIndex: 6, mealType: MealType.DINNER, dishes: ["Chapati", "Paneer Butter Masala", "Rice"] },
 

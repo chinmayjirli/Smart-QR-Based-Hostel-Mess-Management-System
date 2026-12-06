@@ -57,22 +57,24 @@ export default function AdminCountsPage() {
   return (
     <AdminShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Meal Counts &amp; Daily List</h1>
-            <p className="text-sm text-muted-foreground">
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              Meal Management &amp; Daily Counts
+            </h1>
+            <p className="font-body text-sm text-light-on-surface-variant">
               Snapshots lock at the IST cut-off; admin late changes are tracked separately.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               type="date"
-              className="w-40"
+              className="w-40 bg-light-surface font-mono text-xs tabular-nums"
               value={mealDate}
               onChange={(e) => setMealDate(e.target.value)}
             />
             <select
-              className="flex h-10 rounded-md border border-input bg-background px-3 text-sm"
+              className="flex h-10 rounded-md border border-light-outline-variant bg-light-surface px-3 font-label text-xs font-semibold text-light-on-surface"
               value={mealType}
               onChange={(e) => setMealType(e.target.value as MealType)}
             >
@@ -82,16 +84,16 @@ export default function AdminCountsPage() {
             </select>
             <a
               href={`/api/admin/counts/evening-list?mealDate=${mealDate}`}
-              className="inline-flex h-10 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+              className="inline-flex h-10 items-center rounded-md border border-light-outline-variant bg-light-surface px-3 font-label text-xs font-semibold text-light-on-surface shadow-sm hover:bg-light-surface-container-low"
             >
               Download Offline List (CSV)
             </a>
           </div>
-        </div>
+        </header>
 
         {summary && (
           <div className="grid gap-4 sm:grid-cols-4">
-            <Card>
+            <Card className="border-light-outline-variant bg-light-surface shadow-sm">
               <CardHeader className="pb-2">
                 <CardDescription>Snapshot Status</CardDescription>
                 <CardTitle className="text-lg">
@@ -100,36 +102,40 @@ export default function AdminCountsPage() {
                   </Badge>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
+              <CardContent className="font-mono text-xs text-light-on-surface-variant tabular-nums">
                 Eligible: {summary.eligibleCount} &middot; Cancelled: {summary.cancelledCount}
               </CardContent>
             </Card>
-            <Card>
+            <Card className="border-light-outline-variant bg-light-surface shadow-sm">
               <CardHeader className="pb-2">
                 <CardDescription>Prep Count</CardDescription>
-                <CardTitle className="text-2xl">{summary.prepCount}</CardTitle>
+                <CardTitle className="font-headline text-2xl tabular-nums">
+                  {summary.prepCount}
+                </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
+              <CardContent className="font-mono text-xs text-light-on-surface-variant tabular-nums">
                 Guests: {summary.prebookedGuests} + Walk-in buffer: {summary.walkInBuffer}
               </CardContent>
             </Card>
-            <Card>
+            <Card className="border-light-outline-variant bg-light-surface shadow-sm">
               <CardHeader className="pb-2">
                 <CardDescription>Late Changes (Post-Cut-off)</CardDescription>
-                <CardTitle className="text-lg">
+                <CardTitle className="font-mono text-lg tabular-nums">
                   +{summary.lateAdditions} / -{summary.lateCancellations}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
+              <CardContent className="text-xs text-light-on-surface-variant">
                 Logged separately from locked snapshot
               </CardContent>
             </Card>
-            <Card>
+            <Card className="border-light-success bg-light-surface shadow-sm">
               <CardHeader className="pb-2">
                 <CardDescription>Effective Serve Total</CardDescription>
-                <CardTitle className="text-2xl">{summary.effectiveServeCount}</CardTitle>
+                <CardTitle className="font-headline text-2xl text-light-success tabular-nums">
+                  {summary.effectiveServeCount}
+                </CardTitle>
               </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
+              <CardContent className="font-mono text-xs text-light-on-surface-variant tabular-nums">
                 Includes {summary.walkInActual} walk-in guest(s)
               </CardContent>
             </Card>

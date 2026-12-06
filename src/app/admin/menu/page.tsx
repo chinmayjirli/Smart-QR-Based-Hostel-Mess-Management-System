@@ -108,7 +108,20 @@ export default function AdminMenuPage() {
   return (
     <AdminShell>
       <div className="space-y-6">
-        <h1 className="text-2xl font-bold tracking-tight">Veg Menu Management</h1>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+          <div>
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              Veg Menu Management
+            </h1>
+            <p className="font-body text-sm text-light-on-surface-variant">
+              Publish daily veg dishes, configure weekly templates, or handle emergency meal
+              closures.
+            </p>
+          </div>
+          <span className="rounded-full bg-light-success-container px-3 py-1 font-label text-xs font-semibold text-light-on-success-container">
+            100% Pure Veg Kitchen
+          </span>
+        </header>
         {error && <Alert variant="destructive">{error}</Alert>}
         {warning && <Alert variant="warning">{warning}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}

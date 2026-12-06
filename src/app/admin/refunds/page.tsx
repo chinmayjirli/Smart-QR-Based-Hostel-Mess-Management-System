@@ -67,11 +67,13 @@ export default function AdminRefundsPage() {
   return (
     <AdminShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">End-of-Term Refund Settlement</h1>
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              End-of-Term Refund Settlement
+            </h1>
             {term && (
-              <p className="text-sm text-muted-foreground">
+              <p className="font-body text-sm text-light-on-surface-variant tabular-nums">
                 {term.name}: {term.startDate} to {term.endDate} (IST)
               </p>
             )}
@@ -79,12 +81,12 @@ export default function AdminRefundsPage() {
           {term && (
             <a
               href={`/api/admin/refunds?termId=${term.id}&format=csv`}
-              className="inline-flex h-9 items-center rounded-md border bg-background px-4 text-sm font-medium hover:bg-accent"
+              className="inline-flex h-9 items-center rounded border border-light-outline-variant bg-light-surface px-4 font-label text-xs font-semibold text-light-on-surface shadow-sm hover:bg-light-surface-container-low"
             >
               Export Refund CSV
             </a>
           )}
-        </div>
+        </header>
 
         {error && <Alert variant="destructive">{error}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}

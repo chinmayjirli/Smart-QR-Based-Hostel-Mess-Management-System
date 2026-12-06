@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { PaymentMode, PlanType } from "@prisma/client";
+import { RefreshCw } from "lucide-react";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -164,84 +166,276 @@ export default function AdminApprovalQueuePage() {
     await loadQueue();
   };
 
+  const totalExpected = dashboard?.todayCounts.reduce((acc, c) => acc + c.prepCount, 0) ?? 0;
+  const totalEffective =
+    dashboard?.todayCounts.reduce((acc, c) => acc + c.effectiveServeCount, 0) ?? 0;
+  const totalCancelled = Math.max(0, totalExpected - totalEffective);
+  const effectivePct = totalExpected > 0 ? Math.round((totalEffective / totalExpected) * 100) : 100;
+  const ringCircumference = 314;
+  const ringOffset = ringCircumference - (effectivePct / 100) * ringCircumference;
+
   return (
     <AdminShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+        {/* Stitch Top Command Header */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
               MessMate Live Operations
             </h1>
-            <p className="text-sm text-light-on-surface-variant">
-              Pending student verification queue, daily meal prep counts, and plan renewals.
+            <p className="font-body text-sm text-light-on-surface-variant tabular-nums">
+              {dashboard ? `${dashboard.todayIst} (IST) · ` : ""}Pending student verification queue,
+              daily meal prep counts, and plan renewals.
             </p>
           </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 text-xs font-semibold text-light-on-success-container shadow-sm">
-            <span className="relative flex h-2 w-2 items-center justify-center" aria-hidden="true">
-              <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-success-container shadow-sm">
+              <span
+                className="relative flex h-2 w-2 items-center justify-center"
+                aria-hidden="true"
+              >
+                <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+              </span>
+              <span>IST Read-Time Active</span>
             </span>
-            <span>IST Read-Time Active</span>
-          </span>
-        </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void loadQueue()}
+              className="gap-1.5 bg-light-surface shadow-sm"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Refresh
+            </Button>
+          </div>
+        </header>
 
         {dashboard && (
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Pending Approvals</CardDescription>
-                <CardTitle className="flex items-center gap-2 font-mono text-2xl tabular-nums">
-                  {dashboard.pendingApprovalsCount}
-                  {dashboard.pendingOver24hCount > 0 && (
-                    <Badge variant="warning">{dashboard.pendingOver24hCount} &gt;24h</Badge>
-                  )}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-light-on-surface-variant">
-                Unread complaints: {dashboard.unreadComplaintsCount}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Today&apos;s Counts ({dashboard.todayIst})</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs">
-                {dashboard.todayCounts.map((c) => (
-                  <div key={c.mealType} className="flex justify-between">
-                    <span>{c.mealType}</span>
-                    <strong>
-                      Prep: {c.prepCount} (Effective: {c.effectiveServeCount})
-                    </strong>
+          <>
+            {/* Row 1: Mess Pulse Radial + Attention Center + Kitchen Prep */}
+            <section className="grid grid-cols-1 gap-gutter-md lg:grid-cols-12 items-stretch">
+              {/* Mess Pulse Radial Card (4 cols) */}
+              <div className="lg:col-span-4 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    Mess Pulse
+                  </h2>
+                  <span className="rounded-full bg-light-success-container px-2.5 py-0.5 font-label text-label-sm text-light-on-success-container tabular-nums">
+                    {dashboard.todayIst}
+                  </span>
+                </div>
+                <div className="flex items-center justify-center gap-gutter-lg">
+                  <div className="relative flex h-28 w-28 shrink-0 items-center justify-center">
+                    <svg className="h-28 w-28 -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="50"
+                        fill="none"
+                        stroke="#ECEEF1"
+                        strokeWidth="10"
+                      />
+                      <circle
+                        cx="60"
+                        cy="60"
+                        r="50"
+                        fill="none"
+                        stroke="#15803D"
+                        strokeWidth="10"
+                        strokeLinecap="round"
+                        strokeDasharray={ringCircumference}
+                        strokeDashoffset={ringOffset}
+                      />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="font-headline text-headline-md text-light-on-surface tabular-nums">
+                        {effectivePct}%
+                      </span>
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Active
+                      </span>
+                    </div>
                   </div>
-                ))}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-2">
-                <CardDescription>Plans Expiring Soon / Grace</CardDescription>
-                <CardTitle className="text-2xl">{dashboard.expiringSoon.length}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
-                {dashboard.expiringSoon.slice(0, 3).map((e) => (
-                  <p key={e.studentProfileId}>
-                    {e.name} ({e.messId ?? "—"}) &middot; {e.lifecycleState}
-                  </p>
-                ))}
-                {dashboard.expiringSoon.length === 0 && <p>All active plans healthy.</p>}
-              </CardContent>
-            </Card>
-          </div>
+                  <div className="flex flex-col gap-gutter-xs">
+                    <div className="flex flex-col">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Prep Base
+                      </span>
+                      <span className="font-headline text-headline-sm text-light-on-surface tabular-nums">
+                        {totalExpected}
+                      </span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Effective Serve
+                      </span>
+                      <span className="font-headline text-headline-sm text-light-success tabular-nums">
+                        {totalEffective}
+                      </span>
+                    </div>
+                    <div className="flex flex-col">
+                      <span className="font-label text-label-sm text-light-on-surface-variant">
+                        Cancelled
+                      </span>
+                      <span className="font-headline text-headline-sm text-light-primary tabular-nums">
+                        {totalCancelled}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                  Combined Breakfast, Lunch &amp; Dinner counts
+                </span>
+              </div>
+
+              {/* Things That Need Your Attention (5 cols) */}
+              <div className="lg:col-span-5 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+                <div className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    Things That Need Your Attention
+                  </h2>
+                  <Badge
+                    variant={dashboard.pendingOver24hCount > 0 ? "warning" : "outline"}
+                    className="tabular-nums"
+                  >
+                    {dashboard.pendingApprovalsCount + dashboard.unreadComplaintsCount} Items
+                  </Badge>
+                </div>
+
+                <div className="flex flex-col gap-gutter-xs">
+                  <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-gutter-sm flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm min-w-0">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-light-warning"
+                        aria-hidden="true"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-label text-label-md text-light-on-surface tabular-nums">
+                          {dashboard.pendingApprovalsCount} Pending Approvals
+                        </span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant tabular-nums">
+                          {dashboard.pendingOver24hCount > 0
+                            ? `${dashboard.pendingOver24hCount} waiting over 24h`
+                            : "Student registrations awaiting review below"}
+                        </span>
+                      </div>
+                    </div>
+                    <a
+                      href="#approval-queue"
+                      className="rounded bg-light-primary px-2.5 py-1 font-label text-label-sm text-light-on-primary shrink-0"
+                    >
+                      Review
+                    </a>
+                  </div>
+
+                  <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-gutter-sm flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm min-w-0">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-light-error"
+                        aria-hidden="true"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-label text-label-md text-light-on-surface tabular-nums">
+                          Unread Complaints: {dashboard.unreadComplaintsCount}
+                        </span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant">
+                          Feedback &amp; hygiene reports from hostel residents
+                        </span>
+                      </div>
+                    </div>
+                    <Link
+                      href="/admin/complaints"
+                      className="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 font-label text-label-sm text-light-on-surface shrink-0 hover:bg-light-surface-container-low"
+                    >
+                      Inspect
+                    </Link>
+                  </div>
+
+                  <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-gutter-sm flex items-center justify-between gap-gutter-sm">
+                    <div className="flex items-center gap-gutter-sm min-w-0">
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full bg-light-primary"
+                        aria-hidden="true"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-label text-label-md text-light-on-surface tabular-nums">
+                          Plans Expiring Soon / Grace: {dashboard.expiringSoon.length}
+                        </span>
+                        <span className="font-label text-label-sm text-light-on-surface-variant truncate">
+                          {(() => {
+                            const firstExpiring = dashboard.expiringSoon[0];
+                            return firstExpiring
+                              ? `${firstExpiring.name} (${firstExpiring.messId ?? "—"}) · ${firstExpiring.lifecycleState}`
+                              : "All active plans healthy.";
+                          })()}
+                        </span>
+                      </div>
+                    </div>
+                    <Link
+                      href="/admin/students"
+                      className="rounded border border-light-outline-variant bg-light-surface px-2.5 py-1 font-label text-label-sm text-light-on-surface shrink-0 hover:bg-light-surface-container-low"
+                    >
+                      Students
+                    </Link>
+                  </div>
+                </div>
+              </div>
+
+              {/* Today's Meal Breakdown (3 cols) */}
+              <div className="lg:col-span-3 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-sm">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    Today&apos;s Counts
+                  </h2>
+                  <Link
+                    href="/admin/scanner"
+                    className="rounded bg-light-primary-soft px-2 py-0.5 font-label text-label-sm text-light-on-primary-soft hover:bg-light-error-container"
+                  >
+                    Scanner
+                  </Link>
+                </div>
+                <div className="flex flex-col gap-2">
+                  {dashboard.todayCounts.map((c) => (
+                    <div
+                      key={c.mealType}
+                      className="rounded border border-light-outline-variant bg-light-surface-subtle p-2.5 flex items-center justify-between text-xs"
+                    >
+                      <span className="font-label font-semibold text-light-on-surface">
+                        {c.mealType}
+                      </span>
+                      <span className="font-mono text-light-on-surface-variant tabular-nums">
+                        Prep: <strong className="text-light-on-surface">{c.prepCount}</strong> ·
+                        Eff: <strong className="text-light-success">{c.effectiveServeCount}</strong>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+                <Link
+                  href="/admin/counts"
+                  className="text-center rounded border border-light-outline-variant bg-light-surface-subtle py-1.5 font-label text-label-sm text-light-primary hover:bg-light-primary-soft"
+                >
+                  Open Meal Management
+                </Link>
+              </div>
+            </section>
+          </>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div id="approval-queue" className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Pending Approval Queue</h1>
-            <p className="text-sm text-muted-foreground">
+            <h2 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface">
+              Pending Approval Queue
+            </h2>
+            <p className="text-sm text-light-on-surface-variant">
               Verify offline Cash/UPI payments before approving. Items older than 24 hours are
               highlighted.
             </p>
           </div>
-          <Badge variant="outline">{students.length} Pending</Badge>
+          <Badge variant="outline" className="tabular-nums">
+            {students.length} Pending
+          </Badge>
         </div>
 
         {error && <Alert variant="destructive">{error}</Alert>}

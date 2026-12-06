@@ -141,35 +141,65 @@ export default function AdminReportsPage() {
     return `/api/admin/reports/export?${params.toString()}`;
   };
 
+  const bookedTotal = data?.report.totals.booked ?? 0;
+  const servedTotal = data?.report.totals.served ?? 0;
+  const cancelledTotal = data?.report.totals.cancelled ?? 0;
+  const attendancePct = bookedTotal > 0 ? Math.round((servedTotal / bookedTotal) * 100) : 0;
+  const ringCirc = 163.36;
+  const ringDashOffset = ringCirc - (attendancePct / 100) * ringCirc;
+
   return (
     <AdminShell>
       <div className="space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Mess Analytics &amp; Reports</h1>
-            <p className="text-sm text-muted-foreground">
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              Mess Analytics &amp; Reports
+            </h1>
+            <p className="font-body text-sm text-light-on-surface-variant">
               Student-wise, meal-wise, and day-wise breakdowns with deterministic insights.
             </p>
           </div>
           {data && (
-            <Badge variant="outline">Data available: {data.report.dataAvailableDays} days</Badge>
+            <Badge
+              variant="outline"
+              className="rounded-full bg-light-surface px-3 py-1 font-label text-xs tabular-nums shadow-sm"
+            >
+              Data available: {data.report.dataAvailableDays} days
+            </Badge>
           )}
-        </div>
+        </header>
 
-        <div className="flex flex-wrap items-center gap-3">
+        {/* Stitch Range Pill Tabs + Export Strip */}
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-light-outline-variant bg-light-surface p-gutter-md shadow-sm">
+          <div className="inline-flex flex-wrap items-center gap-1 rounded bg-light-surface-subtle p-1 border border-light-outline-variant">
+            {(
+              [
+                ["1d", "1 Day"],
+                ["3m", "3 Months"],
+                ["6m", "6 Months"],
+                ["12m", "12 Months"],
+                ["custom", "Custom"],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setRange(val)}
+                className={
+                  range === val
+                    ? "px-3 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-xs font-semibold shadow-sm"
+                    : "px-3 py-1.5 rounded text-light-on-surface-variant font-label text-xs font-medium hover:bg-light-surface"
+                }
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
           <select
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-            value={range}
-            onChange={(e) => setRange(e.target.value as RangeOpt)}
-          >
-            <option value="1d">1 Day (Today)</option>
-            <option value="3m">3 Months (Last 90 days)</option>
-            <option value="6m">6 Months</option>
-            <option value="12m">12 Months</option>
-            <option value="custom">Custom Range</option>
-          </select>
-          <select
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            aria-label="Breakdown view"
+            className="h-9 rounded-md border border-light-outline-variant bg-light-surface-subtle px-3 font-label text-xs font-medium text-light-on-surface"
             value={view}
             onChange={(e) => setView(e.target.value as ViewOpt)}
           >
@@ -177,38 +207,40 @@ export default function AdminReportsPage() {
             <option value="meal">Meal-wise</option>
             <option value="student">Student-wise</option>
           </select>
+
           {range === "custom" && (
             <>
               <Input
                 type="date"
-                className="w-40"
+                className="h-9 w-36 font-mono text-xs"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
               />
               <Input
                 type="date"
-                className="w-40"
+                className="h-9 w-36 font-mono text-xs"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
               />
             </>
           )}
+
           <div className="ml-auto flex flex-wrap gap-2">
             <a
               href={exportUrl("csv")}
-              className="inline-flex h-9 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+              className="inline-flex h-9 items-center rounded border border-light-outline-variant bg-light-surface-subtle px-3 font-label text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
             >
               Export CSV
             </a>
             <a
               href={exportUrl("xlsx")}
-              className="inline-flex h-9 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+              className="inline-flex h-9 items-center rounded border border-light-outline-variant bg-light-surface-subtle px-3 font-label text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
             >
               Export Excel
             </a>
             <a
               href={exportUrl("pdf")}
-              className="inline-flex h-9 items-center rounded-md border bg-background px-3 text-xs font-medium hover:bg-accent"
+              className="inline-flex h-9 items-center rounded bg-light-primary px-3 font-label text-xs font-semibold text-light-on-primary hover:bg-light-primary-container"
             >
               Export PDF
             </a>
@@ -219,6 +251,83 @@ export default function AdminReportsPage() {
 
         {data && (
           <>
+            {/* Stitch Attendance Ring + Totals KPI Row */}
+            <section className="rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm grid grid-cols-1 gap-gutter-md lg:grid-cols-12 items-center">
+              <div className="lg:col-span-4 flex items-center gap-4">
+                <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                  <svg className="h-16 w-16 -rotate-90" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="6"
+                      className="text-light-surface-container"
+                    />
+                    <circle
+                      cx="32"
+                      cy="32"
+                      r="26"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="6"
+                      strokeLinecap="round"
+                      strokeDasharray={ringCirc}
+                      strokeDashoffset={ringDashOffset}
+                      className="text-light-success"
+                    />
+                  </svg>
+                  <span className="absolute font-label text-xs font-bold text-light-success tabular-nums">
+                    {attendancePct}%
+                  </span>
+                </div>
+                <div className="flex flex-col">
+                  <h2 className="font-headline text-headline-sm text-light-on-surface">
+                    Dining Attendance Rate
+                  </h2>
+                  <span className="font-body text-xs text-light-on-surface-variant tabular-nums">
+                    {data.report.startDate} to {data.report.endDate}
+                  </span>
+                </div>
+              </div>
+
+              <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-3">
+                  <div className="font-headline text-lg font-bold text-light-on-surface tabular-nums">
+                    {servedTotal}
+                  </div>
+                  <div className="font-label text-[11px] text-light-on-surface-variant">
+                    Meals Served
+                  </div>
+                </div>
+                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-3">
+                  <div className="font-headline text-lg font-bold text-light-primary tabular-nums">
+                    {cancelledTotal}
+                  </div>
+                  <div className="font-label text-[11px] text-light-on-surface-variant">
+                    Cancelled
+                  </div>
+                </div>
+                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-3">
+                  <div className="font-headline text-lg font-bold text-light-success tabular-nums">
+                    {formatInr(data.report.totals.refundCreditPaise)}
+                  </div>
+                  <div className="font-label text-[11px] text-light-on-surface-variant">
+                    Refund Credits
+                  </div>
+                </div>
+                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-3">
+                  <div className="font-headline text-lg font-bold text-light-on-surface tabular-nums">
+                    {data.report.totals.guests}
+                  </div>
+                  <div className="font-label text-[11px] text-light-on-surface-variant">
+                    Guest Meals
+                  </div>
+                </div>
+              </div>
+            </section>
+
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">

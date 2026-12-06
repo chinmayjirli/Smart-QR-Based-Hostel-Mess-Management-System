@@ -229,13 +229,20 @@ export default function AdminStudentsPage() {
   return (
     <AdminShell>
       <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Student Directory &amp; Recovery</h1>
-          <p className="text-sm text-muted-foreground">
-            Search by Name, USN, MESS ID, or Email (phone numbers are encrypted and never
-            searchable).
-          </p>
-        </div>
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
+          <div>
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+              Student Management &amp; Recovery
+            </h1>
+            <p className="font-body text-sm text-light-on-surface-variant">
+              Search by Name, USN, MESS ID, or Email (phone numbers are encrypted and never
+              searchable).
+            </p>
+          </div>
+          <span className="rounded-full bg-light-success-container px-3 py-1 font-label text-xs font-semibold text-light-on-success-container tabular-nums">
+            {students.length} Shown
+          </span>
+        </header>
 
         <div className="flex flex-wrap gap-3">
           <Input

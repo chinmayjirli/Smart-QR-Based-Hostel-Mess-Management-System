@@ -48,7 +48,7 @@ export default function PendingStatusPage() {
   const [reapplyBusy, setReapplyBusy] = useState(false);
 
   const approvedHandledRef = useRef(false);
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchStatus = useCallback(async () => {
     setChecking(true);
@@ -98,46 +98,51 @@ export default function PendingStatusPage() {
     const baseMs = resolvePollMs();
     let cancelled = false;
 
-    const clearTimer = () => {
+    const stopPolling = () => {
       if (pollTimerRef.current) {
-        clearTimeout(pollTimerRef.current);
+        clearInterval(pollTimerRef.current);
         pollTimerRef.current = null;
       }
     };
 
-    const scheduleNext = () => {
-      clearTimer();
-      if (cancelled || approvedHandledRef.current) return;
-      if (typeof document !== "undefined" && document.hidden) return;
+    const startPolling = () => {
+      if (pollTimerRef.current || cancelled || approvedHandledRef.current) return;
       const jitter = Math.floor(Math.random() * Math.min(1200, baseMs * 0.15));
-      pollTimerRef.current = setTimeout(async () => {
-        if (cancelled || approvedHandledRef.current) return;
-        await fetchStatus();
-        scheduleNext();
+      pollTimerRef.current = setInterval(() => {
+        if (cancelled || approvedHandledRef.current) {
+          stopPolling();
+          return;
+        }
+        if (typeof document !== "undefined" && document.hidden) return;
+        void fetchStatus();
       }, baseMs + jitter);
     };
 
-    const runInitial = async () => {
-      await fetchStatus();
-      scheduleNext();
-    };
-    void runInitial();
-
     const onVisibilityChange = () => {
       if (document.hidden) {
-        clearTimer();
+        stopPolling();
       } else {
-        void fetchStatus().then(() => {
-          scheduleNext();
-        });
+        void fetchStatus();
+        startPolling();
       }
     };
 
+    const onFocus = () => {
+      if (!document.hidden) {
+        void fetchStatus();
+        startPolling();
+      }
+    };
+
+    void fetchStatus();
+    startPolling();
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
-      clearTimer();
+      stopPolling();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onFocus);
     };
   }, [fetchStatus]);
 

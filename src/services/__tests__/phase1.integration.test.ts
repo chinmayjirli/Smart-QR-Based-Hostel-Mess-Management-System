@@ -1,5 +1,8 @@
 import { ApprovalStatus, PaymentMode, PlanType, Role } from "@prisma/client";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as getAdminNotifications } from "@/app/api/admin/notifications/route";
+import { GET as getStudentStatus } from "@/app/api/student/status/route";
+import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
 import { ConflictError, TooManyRequestsError } from "@/lib/errors";
 import { encryptPhone, hashPassword } from "@/lib/security/crypto";
@@ -15,9 +18,36 @@ import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { userRepository } from "@/repositories/user.repository";
 import {
   approvePendingStudent,
+  reapplyRejectedStudent,
   rejectPendingStudent,
   voidApprovalSubscription,
 } from "@/services/approval.service";
+import { registerStudent } from "@/services/auth.service";
+
+let mockedSessionCookie: string | undefined;
+
+vi.mock("next/headers", () => ({
+  cookies: vi.fn(async () => ({
+    get: (name: string) =>
+      name === SESSION_COOKIE_NAME && mockedSessionCookie
+        ? { value: mockedSessionCookie }
+        : undefined,
+  })),
+}));
+
+vi.mock("@/lib/storage/photo", () => ({
+  processStudentPhoto: vi.fn(async () => ({
+    thumbBuffer: Buffer.from("thumb"),
+    fullBuffer: Buffer.from("full"),
+  })),
+  storeStudentPhotos: vi.fn(async () => ({
+    thumbPath: "students/test/thumb.webp",
+    fullPath: "students/test/full.webp",
+  })),
+  createSignedPhotoUrl: vi.fn(
+    async (p: string) => `/api/files/photo?path=${encodeURIComponent(p)}`
+  ),
+}));
 
 async function resetTestDatabase() {
   // Truncate all tables except audit_log (which is insert-only via trigger).
@@ -278,5 +308,118 @@ describe("Phase 1 Real-PostgreSQL Integration Tests", () => {
     await expect(enforceIpRateLimit("203.0.113.10", "login", 2, 60_000, t0)).rejects.toBeInstanceOf(
       TooManyRequestsError
     );
+  });
+
+  it("notifies every active admin on registration and re-apply, and notifies student on approval/rejection", async () => {
+    const { admin1, admin2 } = await seedAdminAndPlans();
+
+    const reg = await registerStudent(
+      {
+        name: "Kavya Rao",
+        usn: "1MS23CS310",
+        roomNumber: "B-204",
+        phone: "9876543210",
+        email: "kavya@test.edu",
+        password: "StudentPass123!",
+        turnstileToken: "XXXX.DUMMY.TOKEN.XXXX",
+        photoBuffer: Buffer.from("fake-photo-bytes"),
+        ipAddress: "127.0.0.1",
+      },
+      { turnstile: { verify: vi.fn(async () => true) } }
+    );
+
+    const admin1Notifs = await prisma.notification.findMany({
+      where: { userId: admin1.id, type: "NEW_REGISTRATION" },
+    });
+    const admin2Notifs = await prisma.notification.findMany({
+      where: { userId: admin2.id, type: "NEW_REGISTRATION" },
+    });
+    expect(admin1Notifs).toHaveLength(1);
+    expect(admin2Notifs).toHaveLength(1);
+    expect(admin1Notifs[0]!.title).toBe("New registration request");
+    expect(admin1Notifs[0]!.body).toContain("Kavya Rao");
+    expect(admin1Notifs[0]!.body).toContain("1MS23CS310");
+
+    // Reject creates student notification, then re-apply creates new admin notifications
+    await rejectPendingStudent({
+      profileId: reg.profileId,
+      adminUserId: admin1.id,
+      reason: "Unclear photo",
+      releaseUsn: false,
+      ipAddress: "127.0.0.1",
+    });
+
+    const studentRejectionNotifs = await prisma.notification.findMany({
+      where: { userId: reg.userId, type: "REJECTION" },
+    });
+    expect(studentRejectionNotifs).toHaveLength(1);
+    expect(studentRejectionNotifs[0]!.body).toContain("Unclear photo");
+
+    await reapplyRejectedStudent({
+      userId: reg.userId,
+      name: "Kavya Rao",
+      roomNumber: "B-205",
+      ipAddress: "127.0.0.1",
+    });
+
+    const afterReapplyAdmin1 = await prisma.notification.findMany({
+      where: { userId: admin1.id, type: "NEW_REGISTRATION" },
+    });
+    expect(afterReapplyAdmin1).toHaveLength(2);
+
+    // Approve flips status, creates subscription + MESS ID, and notifies student
+    const approved = await approvePendingStudent({
+      profileId: reg.profileId,
+      adminUserId: admin2.id,
+      planType: PlanType.MONTHLY,
+      amountPaidPaise: 300000,
+      paymentMode: PaymentMode.UPI,
+      startDate: "2026-12-06",
+      ipAddress: "127.0.0.1",
+    });
+    expect(approved.messId).toBe("MESS-0001");
+
+    const studentApprovalNotifs = await prisma.notification.findMany({
+      where: { userId: reg.userId, type: "APPROVAL" },
+    });
+    expect(studentApprovalNotifs).toHaveLength(1);
+    expect(studentApprovalNotifs[0]!.body).toContain("MESS-0001");
+  });
+
+  it("isolates /api/student/status and /api/admin/notifications with no-store headers and strict role checks", async () => {
+    const { admin1 } = await seedAdminAndPlans();
+    const { user: student1 } = await createPendingStudent("s1@test.edu", "1MS23CS401");
+    await createPendingStudent("s2@test.edu", "1MS23CS402");
+
+    // Anonymous callers are rejected (401)
+    mockedSessionCookie = undefined;
+    expect((await getStudentStatus()).status).toBe(401);
+    expect((await getAdminNotifications()).status).toBe(401);
+
+    // Student caller sees ONLY own status and is rejected from admin notifications (403)
+    mockedSessionCookie = createSessionToken({
+      userId: student1.id,
+      role: Role.STUDENT,
+      sessionVersion: 1,
+    }).token;
+    const statusRes = await getStudentStatus();
+    expect(statusRes.status).toBe(200);
+    expect(statusRes.headers.get("Cache-Control")).toContain("no-store");
+    const statusJson = (await statusRes.json()) as { email: string; approvalStatus: string };
+    expect(statusJson.email).toBe("s1@test.edu");
+    expect(statusJson.approvalStatus).toBe("PENDING");
+    expect((await getAdminNotifications()).status).toBe(403);
+
+    // Admin caller sees admin notifications + live DB pending count (2)
+    mockedSessionCookie = createSessionToken({
+      userId: admin1.id,
+      role: Role.ADMIN,
+      sessionVersion: 1,
+    }).token;
+    const adminNotifRes = await getAdminNotifications();
+    expect(adminNotifRes.status).toBe(200);
+    expect(adminNotifRes.headers.get("Cache-Control")).toContain("no-store");
+    const adminJson = (await adminNotifRes.json()) as { pendingApprovalsCount: number };
+    expect(adminJson.pendingApprovalsCount).toBe(2);
   });
 });

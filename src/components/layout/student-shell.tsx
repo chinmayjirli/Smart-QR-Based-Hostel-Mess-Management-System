@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import { formatInr } from "@/lib/money/paise";
 
@@ -33,7 +33,6 @@ export function StudentShell({
   desktopBg?: string;
   children: React.ReactNode;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const [liveRefundPaise, setLiveRefundPaise] = useState<number | undefined>(refundBalancePaise);
   const [navToast, setNavToast] = useState<string | null>(null);
@@ -57,8 +56,7 @@ export function StudentShell({
   const handleLogout = async () => {
     setNavToast("Signing out...");
     await fetch("/api/auth/logout", { method: "POST" });
-    router.push("/");
-    router.refresh();
+    window.location.assign("/");
   };
 
   return (

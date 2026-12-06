@@ -20,6 +20,7 @@ import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { planRepository } from "@/repositories/plan.repository";
 import { studentRepository } from "@/repositories/student.repository";
 import { userRepository } from "@/repositories/user.repository";
+import { notifyActiveAdminsOfRegistration } from "@/services/notification.service";
 
 export const PENDING_HIGHLIGHT_MS = 24 * 60 * 60 * 1000;
 
@@ -516,7 +517,7 @@ export async function reapplyRejectedStudent(input: {
   phone?: string;
   ipAddress: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const profile = await tx.studentProfile.findUnique({
       where: { userId: input.userId },
       include: { user: true },
@@ -574,6 +575,19 @@ export async function reapplyRejectedStudent(input: {
       tx
     );
 
-    return updatedProfile;
+    return {
+      updatedProfile,
+      studentName: input.name.trim(),
+      studentUsn: nextUsn,
+    };
   });
+
+  await notifyActiveAdminsOfRegistration({
+    studentProfileId: result.updatedProfile.id,
+    studentName: result.studentName,
+    studentUsn: result.studentUsn,
+    isReapply: true,
+  });
+
+  return result.updatedProfile;
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   BarChart3,
+  Bell,
   BookOpen,
   ClipboardList,
   History,
@@ -38,6 +39,24 @@ const ADMIN_NAV_ITEMS = [
   { href: "/admin/audit-log", label: "Activity Logs", icon: History },
 ] as const;
 
+interface AdminNotificationItem {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  payloadJson?: { studentProfileId?: string; studentName?: string } | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+const DEFAULT_ADMIN_POLL_MS = 15_000;
+
+function resolveAdminPollMs(): number {
+  const raw = Number(process.env.NEXT_PUBLIC_ADMIN_POLL_MS ?? "");
+  if (Number.isFinite(raw) && raw >= 200) return raw;
+  return DEFAULT_ADMIN_POLL_MS;
+}
+
 export function AdminShell({
   adminName,
   children,
@@ -48,6 +67,164 @@ export function AdminShell({
   const router = useRouter();
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [pendingApprovalsCount, setPendingApprovalsCount] = useState(0);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [toastText, setToastText] = useState<string | null>(null);
+
+  const seenIdsRef = useRef<Set<string> | null>(null);
+  const prevPendingRef = useRef<number | null>(null);
+  const bellRef = useRef<HTMLDivElement | null>(null);
+
+  const pollNotifications = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/notifications", { cache: "no-store" });
+      if (res.status === 401) {
+        router.push("/login?expired=1");
+        return;
+      }
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        notifications?: AdminNotificationItem[];
+        unreadCount?: number;
+        pendingApprovalsCount?: number;
+      };
+      const items = json.notifications ?? [];
+      const nextUnread = json.unreadCount ?? 0;
+      const nextPending = json.pendingApprovalsCount ?? 0;
+
+      if (seenIdsRef.current !== null) {
+        const newlyArrived = items.find(
+          (item) => !seenIdsRef.current!.has(item.id) && item.type === "NEW_REGISTRATION"
+        );
+        if (newlyArrived) {
+          const studentName = newlyArrived.payloadJson?.studentName ?? newlyArrived.body;
+          setToastText(`New registration: ${studentName}`);
+          setTimeout(() => setToastText(null), 5000);
+        }
+      }
+      seenIdsRef.current = new Set(items.map((i) => i.id));
+
+      if (prevPendingRef.current !== null && prevPendingRef.current !== nextPending) {
+        window.dispatchEvent(new CustomEvent("messmate:admin-queue-refresh"));
+      }
+      prevPendingRef.current = nextPending;
+
+      setNotifications(items);
+      setUnreadCount(nextUnread);
+      setPendingApprovalsCount(nextPending);
+    } catch {
+      // Transient network hiccup; next poll will recover
+    }
+  }, [router]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.title =
+      pendingApprovalsCount > 0
+        ? `(${pendingApprovalsCount}) Approvals · MessMate`
+        : "MessMate — Hostel Mess Management Portal";
+  }, [pendingApprovalsCount]);
+
+  useEffect(() => {
+    const intervalMs = resolveAdminPollMs();
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const startPolling = () => {
+      if (timer) return;
+      timer = setInterval(() => {
+        if (!document.hidden) {
+          void pollNotifications();
+        }
+      }, intervalMs);
+    };
+
+    const stopPolling = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        stopPolling();
+      } else {
+        void pollNotifications();
+        startPolling();
+      }
+    };
+
+    const onFocus = () => {
+      if (!document.hidden) {
+        void pollNotifications();
+      }
+    };
+
+    void pollNotifications();
+    if (!document.hidden) startPolling();
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onFocus);
+
+    return () => {
+      stopPolling();
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [pollNotifications]);
+
+  useEffect(() => {
+    if (!bellOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (bellRef.current && !bellRef.current.contains(e.target as Node)) {
+        setBellOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [bellOpen]);
+
+  const handleMarkAllRead = async () => {
+    const res = await fetch("/api/admin/notifications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "mark_all_read" }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as {
+        notifications?: AdminNotificationItem[];
+        unreadCount?: number;
+        pendingApprovalsCount?: number;
+      };
+      setNotifications(json.notifications ?? []);
+      setUnreadCount(json.unreadCount ?? 0);
+      if (typeof json.pendingApprovalsCount === "number") {
+        setPendingApprovalsCount(json.pendingApprovalsCount);
+      }
+    }
+  };
+
+  const handleNotificationClick = async (item: AdminNotificationItem) => {
+    setBellOpen(false);
+    if (!item.readAt) {
+      await fetch("/api/admin/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "mark_read", notificationId: item.id }),
+      }).catch(() => undefined);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, readAt: new Date().toISOString() } : n))
+      );
+      setUnreadCount((c) => Math.max(0, c - 1));
+    }
+    const profileId = item.payloadJson?.studentProfileId;
+    if (profileId) {
+      router.push(`/admin?highlight=${encodeURIComponent(profileId)}#approval-queue`);
+    } else {
+      router.push("/admin#approval-queue");
+    }
+  };
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -102,12 +279,19 @@ export function AdminShell({
                       onClick={() => setDrawerOpen(false)}
                       className={
                         active
-                          ? "flex items-center gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2.5 text-xs font-semibold text-light-on-primary-soft"
-                          : "flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface-subtle hover:text-light-on-surface"
+                          ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2.5 text-xs font-semibold text-light-on-primary-soft"
+                          : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface-subtle hover:text-light-on-surface"
                       }
                     >
-                      <Icon className="h-4 w-4 shrink-0" />
-                      <span>{item.label}</span>
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{item.label}</span>
+                      </span>
+                      {item.href === "/admin" && pendingApprovalsCount > 0 && (
+                        <span className="rounded-full bg-light-primary px-2 py-0.5 text-[11px] font-bold text-light-on-primary tabular-nums">
+                          {pendingApprovalsCount}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -157,12 +341,22 @@ export function AdminShell({
                     href={item.href}
                     className={
                       active
-                        ? "flex items-center gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2 text-xs font-semibold text-light-on-primary-soft transition"
-                        : "flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-light-on-surface-variant transition hover:bg-light-surface-subtle hover:text-light-on-surface"
+                        ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2 text-xs font-semibold text-light-on-primary-soft transition"
+                        : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-light-on-surface-variant transition hover:bg-light-surface-subtle hover:text-light-on-surface"
                     }
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{item.label}</span>
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.href === "/admin" && pendingApprovalsCount > 0 && (
+                      <span
+                        data-testid="sidebar-pending-badge"
+                        className="rounded-full bg-light-primary px-2 py-0.5 text-[11px] font-bold text-light-on-primary tabular-nums"
+                      >
+                        {pendingApprovalsCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -206,9 +400,9 @@ export function AdminShell({
 
         {/* Right Workspace */}
         <div className="flex min-w-0 flex-1 flex-col">
-          {/* Mobile Admin Header */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-light-outline-variant bg-light-surface/95 px-4 py-3 backdrop-blur lg:hidden">
-            <div className="flex items-center gap-2">
+          {/* Top Admin Header (Mobile menu + Desktop/Mobile Bell & Notifications) */}
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-light-outline-variant bg-light-surface/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:px-8">
+            <div className="flex items-center gap-2 lg:hidden">
               <Button
                 type="button"
                 variant="outline"
@@ -225,15 +419,106 @@ export function AdminShell({
                 </span>
               </div>
             </div>
+
+            <div className="hidden lg:flex items-center gap-2">
+              <Link
+                href="/admin#approval-queue"
+                className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface-subtle px-3 py-1 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
+              >
+                <span>Pending Approvals</span>
+                <span className="rounded-full bg-light-primary px-2 py-0.5 text-[11px] font-bold text-light-on-primary tabular-nums">
+                  {pendingApprovalsCount}
+                </span>
+              </Link>
+            </div>
+
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-light-success-container px-2.5 py-1 text-[11px] font-semibold text-light-on-success-container">
                 <span className="relative flex h-2 w-2 items-center justify-center">
-                  <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                  <span className="animate-live-ring motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-light-success" />
                   <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
                 </span>
                 Live
               </span>
-              <Button type="button" variant="outline" size="sm" onClick={handleLogout}>
+
+              {/* Notification Bell & Dropdown */}
+              <div ref={bellRef} className="relative">
+                <button
+                  type="button"
+                  aria-label="Notifications"
+                  aria-expanded={bellOpen}
+                  onClick={() => setBellOpen((prev) => !prev)}
+                  className="relative inline-flex h-9 w-9 items-center justify-center rounded border border-light-outline-variant bg-light-surface text-light-on-surface shadow-sm hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                >
+                  <Bell className="h-4 w-4" aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span
+                      data-testid="admin-unread-badge"
+                      className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-light-primary px-1 font-label text-[10px] font-bold text-light-on-primary tabular-nums"
+                    >
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+
+                {bellOpen && (
+                  <div className="absolute right-0 top-11 z-40 w-80 max-w-[90vw] rounded-md border border-light-outline-variant bg-light-surface p-3 shadow-lg">
+                    <div className="flex items-center justify-between border-b border-light-outline-variant pb-2 mb-2">
+                      <span className="font-label text-sm font-semibold text-light-on-surface">
+                        Notifications
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleMarkAllRead()}
+                        className="font-label text-xs font-semibold text-light-primary hover:underline"
+                      >
+                        Mark all as read
+                      </button>
+                    </div>
+                    {notifications.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-light-on-surface-variant">
+                        No recent notifications.
+                      </p>
+                    ) : (
+                      <ul className="flex max-h-80 flex-col gap-1.5 overflow-y-auto">
+                        {notifications.map((item) => (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              onClick={() => void handleNotificationClick(item)}
+                              className={`w-full rounded border p-2 text-left transition hover:bg-light-surface-container-low ${
+                                item.readAt
+                                  ? "border-light-outline-variant bg-light-surface"
+                                  : "border-light-primary/30 bg-light-primary-soft/60"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-label text-xs font-semibold text-light-on-surface">
+                                  {item.title}
+                                </span>
+                                {!item.readAt && (
+                                  <span className="h-2 w-2 rounded-full bg-light-primary shrink-0" />
+                                )}
+                              </div>
+                              <p className="mt-0.5 text-xs text-light-on-surface-variant">
+                                {item.body}
+                              </p>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="lg:hidden"
+                onClick={handleLogout}
+              >
                 Sign out
               </Button>
             </div>
@@ -244,6 +529,16 @@ export function AdminShell({
           </main>
         </div>
       </div>
+
+      {toastText && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 rounded-md border border-light-primary/30 bg-charcoal px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+        >
+          {toastText}
+        </div>
+      )}
     </div>
   );
 }

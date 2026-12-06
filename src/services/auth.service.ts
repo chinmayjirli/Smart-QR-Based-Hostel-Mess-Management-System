@@ -29,6 +29,7 @@ import {
 import { processStudentPhoto, storeStudentPhotos } from "@/lib/storage/photo";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { userRepository } from "@/repositories/user.repository";
+import { notifyActiveAdminsOfRegistration } from "@/services/notification.service";
 import { issueOtp, verifyOtp } from "@/services/otp.service";
 
 export interface RegisterStudentInput {
@@ -184,6 +185,13 @@ export async function registerStudent(
     email: normalizedEmail,
     purpose: OtpPurpose.REGISTRATION,
     recipientName: user.name,
+  });
+
+  await notifyActiveAdminsOfRegistration({
+    studentProfileId: profile.id,
+    studentName: user.name,
+    studentUsn: profile.usn ?? normalizedUsn,
+    isReapply: false,
   });
 
   const correctionToken = createRegistrationCorrectionToken({

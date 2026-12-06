@@ -65,6 +65,7 @@ export default function AdminApprovalQueuePage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedApproveId, setSelectedApproveId] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [defaultPlanType, setDefaultPlanType] = useState<PlanType>(PlanType.MONTHLY);
   const [approvePlan, setApprovePlan] = useState<PlanType>(PlanType.MONTHLY);
   const [approveAmount, setApproveAmount] = useState("3000.00");
@@ -110,6 +111,16 @@ export default function AdminApprovalQueuePage() {
 
   useEffect(() => {
     void loadQueue();
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const hl = params.get("highlight");
+      if (hl) setHighlightedId(hl);
+    }
+    const onQueueRefresh = () => {
+      void loadQueue();
+    };
+    window.addEventListener("messmate:admin-queue-refresh", onQueueRefresh);
+    return () => window.removeEventListener("messmate:admin-queue-refresh", onQueueRefresh);
   }, [loadQueue]);
 
   const openApprove = (s: PendingStudentItem) => {
@@ -465,7 +476,14 @@ export default function AdminApprovalQueuePage() {
             {students.map((s) => (
               <Card
                 key={s.id}
-                className={s.isPendingOver24h ? "border-amber-400 bg-amber-50/40" : undefined}
+                id={`pending-student-${s.id}`}
+                className={
+                  highlightedId === s.id
+                    ? "border-2 border-light-primary bg-light-primary-soft/30"
+                    : s.isPendingOver24h
+                      ? "border-amber-400 bg-amber-50/40"
+                      : undefined
+                }
               >
                 <CardHeader className="pb-3">
                   <div className="flex flex-wrap items-start justify-between gap-4">

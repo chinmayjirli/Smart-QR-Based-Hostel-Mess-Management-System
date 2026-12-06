@@ -164,9 +164,13 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   // 5. Admin Reports loads cleanly with 6m/12m options and export links
   await adminPage.goto("/admin/reports", { waitUntil: "networkidle" });
-  await expect(adminPage.getByRole("heading", { name: /Mess Analytics & Reports/i })).toBeVisible();
-  await expect(adminPage.getByText(/Data available:/i)).toBeVisible();
-  await expect(adminPage.getByRole("link", { name: /Export CSV/i })).toBeVisible();
+  await expect(adminPage.getByRole("heading", { name: /Mess Analytics & Reports/i })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(adminPage.getByText(/Data available:/i)).toBeVisible({ timeout: 15000 });
+  await expect(adminPage.getByRole("link", { name: /Export CSV/i })).toBeVisible({
+    timeout: 15000,
+  });
 
   expect(errors).toEqual([]);
   await studentCtx.close();

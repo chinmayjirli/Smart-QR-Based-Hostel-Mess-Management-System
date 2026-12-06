@@ -108,7 +108,6 @@ async function setupMessFixture(feePaise = 300000) {
     phoneEncrypted: encryptPhone("9876543210"),
     photoThumbPath: "students/00000000000000000000000000000001/thumb.webp",
     photoFullPath: "students/00000000000000000000000000000001/full.webp",
-    preferredPlanType: PlanType.MONTHLY,
     consentAcceptedAt: new Date(),
   });
 

@@ -485,7 +485,6 @@ export async function reapplyRejectedStudent(input: {
   usn?: string;
   roomNumber: string;
   phone?: string;
-  preferredPlanType: PlanType;
   ipAddress: string;
 }) {
   return prisma.$transaction(async (tx) => {
@@ -523,7 +522,6 @@ export async function reapplyRejectedStudent(input: {
         releasedUsn: null,
         roomNumber: input.roomNumber.trim(),
         ...(input.phone ? { phoneEncrypted: encryptPhone(input.phone) } : {}),
-        preferredPlanType: input.preferredPlanType,
         approvalStatus: ApprovalStatus.PENDING,
         rejectionReason: null,
         submittedAt: new Date(),
@@ -541,7 +539,6 @@ export async function reapplyRejectedStudent(input: {
         afterJson: {
           approvalStatus: ApprovalStatus.PENDING,
           roomNumber: updatedProfile.roomNumber,
-          preferredPlanType: updatedProfile.preferredPlanType,
         },
         ipAddress: input.ipAddress,
       },

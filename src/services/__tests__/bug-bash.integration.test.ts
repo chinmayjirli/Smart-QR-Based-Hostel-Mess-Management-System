@@ -112,7 +112,6 @@ async function seedAdminAndStudent() {
     phoneEncrypted: encryptPhone("9876543210"),
     photoThumbPath: "students/00000000000000000000000000000002/thumb.webp",
     photoFullPath: "students/00000000000000000000000000000002/full.webp",
-    preferredPlanType: PlanType.MONTHLY,
     consentAcceptedAt: new Date(),
   });
 

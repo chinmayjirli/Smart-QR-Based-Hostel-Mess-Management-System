@@ -1,4 +1,3 @@
-import { PlanType } from "@prisma/client";
 import { z } from "zod";
 
 export const usnSchema = z
@@ -27,25 +26,18 @@ export const passwordSchema = z
   .min(8, "Password must be at least 8 characters")
   .max(128, "Password must be at most 128 characters");
 
-export const registerFieldsSchema = z
-  .object({
-    name: z.string().trim().min(2, "Full name is required").max(80),
-    usn: usnSchema,
-    roomNumber: z.string().trim().min(1, "Room number is required").max(20),
-    phone: phoneSchema,
-    email: emailSchema,
-    confirmEmail: emailSchema,
-    password: passwordSchema,
-    preferredPlanType: z.nativeEnum(PlanType),
-    consentAccepted: z.boolean().refine((val) => val === true, {
-      message: "You must accept the personal data consent notice.",
-    }),
-    turnstileToken: z.string().min(1, "Please complete the Turnstile verification."),
-  })
-  .refine((data) => data.email === data.confirmEmail, {
-    message: "Email addresses do not match.",
-    path: ["confirmEmail"],
-  });
+export const registerFieldsSchema = z.object({
+  name: z.string().trim().min(2, "Full name is required").max(80),
+  usn: usnSchema,
+  roomNumber: z.string().trim().min(1, "Room number is required").max(20),
+  phone: phoneSchema,
+  email: emailSchema,
+  password: passwordSchema,
+  consentAccepted: z.boolean().refine((val) => val === true, {
+    message: "You must accept the personal data consent notice.",
+  }),
+  turnstileToken: z.string().min(1, "Please complete the Turnstile verification."),
+});
 
 export const otpVerifySchema = z.object({
   email: emailSchema,

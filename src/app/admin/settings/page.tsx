@@ -35,6 +35,8 @@ interface MealSettingDto {
   maxGuestsPerHostPerMeal: number;
   refundValuePaise: number;
   guestMealFeePaise: number;
+  defaultPlanType: PlanType;
+  emailAdminOnNewReg: boolean;
 }
 
 interface TermDto {
@@ -127,6 +129,8 @@ export default function AdminSettingsPage() {
         maxGuestsPerHostPerMeal: settings.maxGuestsPerHostPerMeal,
         refundValueRupees: paiseToRupeesString(settings.refundValuePaise),
         guestMealFeeRupees: paiseToRupeesString(settings.guestMealFeePaise),
+        defaultPlanType: settings.defaultPlanType,
+        emailAdminOnNewReg: settings.emailAdminOnNewReg,
       }),
     });
     const json = (await res.json()) as { error?: { message: string } };
@@ -258,6 +262,40 @@ export default function AdminSettingsPage() {
                       })
                     }
                   />
+                </div>
+                <div>
+                  <Label htmlFor="defaultPlanType">Default Approval Plan</Label>
+                  <select
+                    id="defaultPlanType"
+                    value={settings.defaultPlanType}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        defaultPlanType: e.target.value as PlanType,
+                      })
+                    }
+                    className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    <option value={PlanType.MONTHLY}>MONTHLY</option>
+                    <option value={PlanType.SEMESTER}>SEMESTER</option>
+                    <option value={PlanType.YEAR}>YEAR</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2 sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm font-medium text-light-on-surface cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settings.emailAdminOnNewReg}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          emailAdminOnNewReg: e.target.checked,
+                        })
+                      }
+                      className="h-4 w-4 rounded border-light-outline text-light-primary focus:ring-light-primary"
+                    />
+                    <span>Email me on new registrations</span>
+                  </label>
                 </div>
                 <div className="sm:col-span-3">
                   <Button type="submit">Save Meal Settings</Button>

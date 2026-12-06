@@ -10,7 +10,13 @@ export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
     const photoFile = formData.get("photo");
-    if (!(photoFile instanceof File)) {
+    const rawCorrectionToken = formData.get("correctionToken");
+    const correctionToken =
+      typeof rawCorrectionToken === "string" && rawCorrectionToken.trim().length > 0
+        ? rawCorrectionToken.trim()
+        : undefined;
+
+    if (!(photoFile instanceof File) && !correctionToken) {
       throw new BadRequestError("Student photo upload is required.", "PHOTO_REQUIRED");
     }
 
@@ -20,14 +26,15 @@ export async function POST(req: NextRequest) {
       roomNumber: formData.get("roomNumber"),
       phone: formData.get("phone"),
       email: formData.get("email"),
-      confirmEmail: formData.get("confirmEmail"),
       password: formData.get("password"),
-      preferredPlanType: formData.get("preferredPlanType"),
       consentAccepted: formData.get("consentAccepted") === "true",
       turnstileToken: formData.get("turnstileToken"),
     });
 
-    const photoBuffer = Buffer.from(await photoFile.arrayBuffer());
+    const photoBuffer =
+      photoFile instanceof File && photoFile.size > 0
+        ? Buffer.from(await photoFile.arrayBuffer())
+        : null;
     const ipAddress = extractClientIp(req.headers);
 
     const result = await registerStudent({
@@ -37,9 +44,9 @@ export async function POST(req: NextRequest) {
       phone: parsed.phone,
       email: parsed.email,
       password: parsed.password,
-      preferredPlanType: parsed.preferredPlanType,
       turnstileToken: parsed.turnstileToken,
       photoBuffer,
+      correctionToken,
       ipAddress,
     });
 

@@ -363,7 +363,6 @@ export async function seedDemoDataset(prisma: PrismaClient, now: Date = new Date
         phoneEncrypted: encryptPhone(`9876500${String(100 + i)}`),
         photoThumbPath: photo.thumbPath,
         photoFullPath: photo.fullPath,
-        preferredPlanType: PlanType.MONTHLY,
         approvalStatus,
         rejectionReason:
           approvalStatus === ApprovalStatus.REJECTED ? "Demo rejection: blurred ID photo" : null,

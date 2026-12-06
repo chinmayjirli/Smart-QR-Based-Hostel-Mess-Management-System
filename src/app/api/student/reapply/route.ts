@@ -18,7 +18,6 @@ export async function POST(req: NextRequest) {
       usn: parsed.usn,
       roomNumber: parsed.roomNumber,
       phone: parsed.phone,
-      preferredPlanType: parsed.preferredPlanType,
       ipAddress: extractClientIp(req.headers),
     });
 

@@ -27,7 +27,6 @@ interface StudentBrief {
   name: string;
   messId: string | null;
   roomNumber: string;
-  preferredPlanType: string;
   refundBalancePaise: number;
 }
 

@@ -21,7 +21,6 @@ interface PendingStudentItem {
   email: string;
   usn: string | null;
   roomNumber: string;
-  preferredPlanType: PlanType;
   submittedAt: string;
   isPendingOver24h: boolean;
   photoThumbUrl: string;
@@ -66,6 +65,7 @@ export default function AdminApprovalQueuePage() {
   const [loading, setLoading] = useState(true);
 
   const [selectedApproveId, setSelectedApproveId] = useState<string | null>(null);
+  const [defaultPlanType, setDefaultPlanType] = useState<PlanType>(PlanType.MONTHLY);
   const [approvePlan, setApprovePlan] = useState<PlanType>(PlanType.MONTHLY);
   const [approveAmount, setApproveAmount] = useState("3000.00");
   const [approveMode, setApproveMode] = useState<PaymentMode>(PaymentMode.UPI);
@@ -79,10 +79,11 @@ export default function AdminApprovalQueuePage() {
   const loadQueue = useCallback(async () => {
     setLoading(true);
     try {
-      const [studentsRes, plansRes, dashRes] = await Promise.all([
+      const [studentsRes, plansRes, dashRes, settingsRes] = await Promise.all([
         fetch("/api/admin/students?status=PENDING"),
         fetch("/api/admin/plans"),
         fetch("/api/admin/dashboard"),
+        fetch("/api/admin/settings"),
       ]);
       if (studentsRes.status === 401 || studentsRes.status === 403) {
         router.push("/admin/login");
@@ -91,9 +92,15 @@ export default function AdminApprovalQueuePage() {
       const studentsJson = (await studentsRes.json()) as { students?: PendingStudentItem[] };
       const plansJson = (await plansRes.json()) as { plans?: PlanRecord[] };
       const dashJson = (await dashRes.json()) as DashboardSummaryDto;
+      const settingsJson = (await settingsRes.json()) as {
+        active?: { defaultPlanType?: PlanType };
+      };
       setStudents(studentsJson.students ?? []);
       setPlans(plansJson.plans ?? []);
       if (dashRes.ok) setDashboard(dashJson);
+      if (settingsRes.ok && settingsJson.active?.defaultPlanType) {
+        setDefaultPlanType(settingsJson.active.defaultPlanType);
+      }
     } catch {
       setError("Failed to load approval queue.");
     } finally {
@@ -108,8 +115,8 @@ export default function AdminApprovalQueuePage() {
   const openApprove = (s: PendingStudentItem) => {
     setSelectedRejectId(null);
     setSelectedApproveId(s.id);
-    setApprovePlan(s.preferredPlanType);
-    const matchingPlan = plans.find((p) => p.type === s.preferredPlanType);
+    setApprovePlan(defaultPlanType);
+    const matchingPlan = plans.find((p) => p.type === defaultPlanType);
     setApproveAmount(matchingPlan ? paiseToRupeesString(matchingPlan.feePaise) : "3000.00");
     setApproveRef("");
     setApproveStartDate(toIstDateString());
@@ -476,8 +483,7 @@ export default function AdminApprovalQueuePage() {
                           &middot; {s.email}
                         </CardDescription>
                         <p className="text-xs text-muted-foreground">
-                          Preferred: {s.preferredPlanType} &middot; Submitted:{" "}
-                          {formatIstDateTime(new Date(s.submittedAt))}
+                          Submitted: {formatIstDateTime(new Date(s.submittedAt))}
                         </p>
                       </div>
                     </div>
@@ -507,6 +513,7 @@ export default function AdminApprovalQueuePage() {
                       <div>
                         <Label>Plan</Label>
                         <select
+                          required
                           className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
                           value={approvePlan}
                           onChange={(e) => {
@@ -535,6 +542,7 @@ export default function AdminApprovalQueuePage() {
                       <div>
                         <Label>Mode</Label>
                         <select
+                          required
                           className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-2 text-sm"
                           value={approveMode}
                           onChange={(e) => setApproveMode(e.target.value as PaymentMode)}

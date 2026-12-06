@@ -103,7 +103,7 @@ model StudentProfile {
   phoneEncrypted     String         @map("phone_encrypted")
   photoThumbPath     String         @map("photo_thumb_path")
   photoFullPath      String         @map("photo_full_path")
-  preferredPlanType  PlanType       @map("preferred_plan_type")
+  preferredPlanType  PlanType?      @map("preferred_plan_type")
   approvalStatus     ApprovalStatus @default(PENDING) @map("approval_status")
   rejectionReason    String?        @map("rejection_reason")
   suspensionReason   String?        @map("suspension_reason")
@@ -187,6 +187,8 @@ model MealSetting {
   maxGuestsPerHostPerMeal  Int      @default(3) @map("max_guests_per_host_per_meal")
   refundValuePaise         Int      @default(4000) @map("refund_value_paise")
   guestMealFeePaise        Int      @default(6000) @map("guest_meal_fee_paise")
+  defaultPlanType          PlanType @default(MONTHLY) @map("default_plan_type")
+  emailAdminOnNewReg       Boolean  @default(false) @map("email_admin_on_new_reg")
   createdById              String?  @map("created_by_id")
   createdAt                DateTime @default(now()) @map("created_at")
 
@@ -372,8 +374,10 @@ model Refund {
 model Notification {
   id          String    @id @default(cuid())
   userId      String    @map("user_id")
+  type        String    @default("GENERAL")
   title       String
   body        String
+  payloadJson Json?     @map("payload_json")
   channel     String    @default("IN_APP")
   readAt      DateTime? @map("read_at")
   emailSentAt DateTime? @map("email_sent_at")
@@ -382,6 +386,7 @@ model Notification {
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+  @@index([userId, readAt, createdAt])
   @@map("notifications")
 }
 

@@ -21,11 +21,11 @@ declare global {
 export function TurnstileWidget({ onVerify }: TurnstileWidgetProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "1x00000000000000000000AA";
-  const isDevTestMode =
+  const isSilentTestKey =
     process.env.NODE_ENV !== "production" && siteKey === "1x00000000000000000000AA";
 
   useEffect(() => {
-    if (isDevTestMode) {
+    if (isSilentTestKey) {
       onVerify("XXXX.DUMMY.TOKEN.XXXX");
       return;
     }
@@ -63,14 +63,10 @@ export function TurnstileWidget({ onVerify }: TurnstileWidgetProps) {
         window.turnstile.remove(widgetId);
       }
     };
-  }, [isDevTestMode, onVerify, siteKey]);
+  }, [isSilentTestKey, onVerify, siteKey]);
 
-  if (isDevTestMode) {
-    return (
-      <div className="rounded-md border border-dashed bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        Cloudflare Turnstile test mode active (local verification token attached).
-      </div>
-    );
+  if (isSilentTestKey) {
+    return null;
   }
 
   return <div ref={containerRef} className="min-h-[65px]" />;

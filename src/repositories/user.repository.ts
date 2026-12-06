@@ -1,4 +1,4 @@
-import { PlanType, Prisma, Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 
 export const userRepository = {
@@ -31,7 +31,6 @@ export const userRepository = {
     phoneEncrypted: string;
     photoThumbPath: string;
     photoFullPath: string;
-    preferredPlanType: PlanType;
     consentAcceptedAt: Date;
   }) {
     return prisma.$transaction(async (tx) => {
@@ -53,8 +52,44 @@ export const userRepository = {
           phoneEncrypted: data.phoneEncrypted,
           photoThumbPath: data.photoThumbPath,
           photoFullPath: data.photoFullPath,
-          preferredPlanType: data.preferredPlanType,
           consentAcceptedAt: data.consentAcceptedAt,
+        },
+      });
+
+      return { user, profile };
+    });
+  },
+
+  async updateUnverifiedStudentDraft(data: {
+    userId: string;
+    profileId: string;
+    email: string;
+    name: string;
+    passwordHash: string;
+    usn: string;
+    roomNumber: string;
+    phoneEncrypted: string;
+    photoThumbPath?: string;
+    photoFullPath?: string;
+  }) {
+    return prisma.$transaction(async (tx) => {
+      const user = await tx.user.update({
+        where: { id: data.userId },
+        data: {
+          email: data.email,
+          name: data.name,
+          passwordHash: data.passwordHash,
+        },
+      });
+
+      const profile = await tx.studentProfile.update({
+        where: { id: data.profileId },
+        data: {
+          usn: data.usn,
+          roomNumber: data.roomNumber,
+          phoneEncrypted: data.phoneEncrypted,
+          ...(data.photoThumbPath ? { photoThumbPath: data.photoThumbPath } : {}),
+          ...(data.photoFullPath ? { photoFullPath: data.photoFullPath } : {}),
         },
       });
 

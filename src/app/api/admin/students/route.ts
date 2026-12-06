@@ -33,7 +33,6 @@ export async function GET(req: NextRequest) {
         releasedUsn: s.releasedUsn,
         messId: s.messId,
         roomNumber: s.roomNumber,
-        preferredPlanType: s.preferredPlanType,
         approvalStatus: s.approvalStatus,
         rejectionReason: s.rejectionReason,
         suspensionReason: s.suspensionReason,

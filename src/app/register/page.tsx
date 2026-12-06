@@ -4,37 +4,22 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { PlanType } from "@prisma/client";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { TurnstileWidget } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
-import { formatInr } from "@/lib/money/paise";
+import { PasswordInput } from "@/components/ui/password-input";
 import { registerFieldsSchema } from "@/lib/validation/auth";
+import { getEmailTypoSuggestion } from "@/lib/validation/email-typo";
 
 type RegisterFormValues = z.infer<typeof registerFieldsSchema>;
 
-interface PlanOption {
-  id: string;
-  type: PlanType;
-  name: string;
-  durationDays: number;
-  feePaise: number;
-  graceDays: number;
-}
-
-function maskEmailAddress(email: string): string {
-  const raw = email.trim();
-  const atIdx = raw.indexOf("@");
-  return atIdx > 2 ? `${raw.slice(0, 2)}***${raw.slice(atIdx)}` : raw;
-}
-
 export default function RegisterPage() {
   const router = useRouter();
-  const [plans, setPlans] = useState<PlanOption[]>([]);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null);
+  const [correctionToken, setCorrectionToken] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
   const [otpCode, setOtpCode] = useState("");
   const [otpFocused, setOtpFocused] = useState(false);
@@ -48,24 +33,18 @@ export default function RegisterPage() {
     register,
     handleSubmit,
     setValue,
+    watch,
     formState: { errors },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerFieldsSchema),
     defaultValues: {
-      preferredPlanType: PlanType.MONTHLY,
       consentAccepted: undefined,
       turnstileToken: "",
     },
   });
 
-  useEffect(() => {
-    fetch("/api/plans")
-      .then((res) => res.json())
-      .then((data: { plans?: PlanOption[] }) => {
-        if (data.plans) setPlans(data.plans);
-      })
-      .catch(() => undefined);
-  }, []);
+  const watchedEmail = watch("email") ?? "";
+  const emailTypoSuggestion = getEmailTypoSuggestion(watchedEmail);
 
   useEffect(() => {
     if (step !== 2 || secondsLeft <= 0) return;
@@ -96,7 +75,7 @@ export default function RegisterPage() {
 
   const onSubmit = async (values: RegisterFormValues) => {
     setServerError(null);
-    if (!photoFile) {
+    if (!photoFile && !correctionToken) {
       setServerError("Please upload your passport/ID photo (JPEG, PNG, or WebP).");
       return;
     }
@@ -109,12 +88,15 @@ export default function RegisterPage() {
       formData.set("roomNumber", values.roomNumber);
       formData.set("phone", values.phone);
       formData.set("email", values.email);
-      formData.set("confirmEmail", values.confirmEmail);
       formData.set("password", values.password);
-      formData.set("preferredPlanType", values.preferredPlanType);
       formData.set("consentAccepted", String(values.consentAccepted));
       formData.set("turnstileToken", values.turnstileToken);
-      formData.set("photo", photoFile);
+      if (correctionToken) {
+        formData.set("correctionToken", correctionToken);
+      }
+      if (photoFile) {
+        formData.set("photo", photoFile);
+      }
 
       const res = await fetch("/api/auth/register", {
         method: "POST",
@@ -122,6 +104,7 @@ export default function RegisterPage() {
       });
       const json = (await res.json()) as {
         email?: string;
+        correctionToken?: string;
         message?: string;
         error?: { message: string };
       };
@@ -132,6 +115,7 @@ export default function RegisterPage() {
       }
 
       setRegisteredEmail(json.email ?? values.email);
+      setCorrectionToken(json.correctionToken ?? null);
       setOtpMessage(json.message ?? "Enter the 6-digit OTP sent to your email.");
       setSecondsLeft(60);
       setStep(2);
@@ -568,32 +552,25 @@ export default function RegisterPage() {
                         className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
                         {...register("email")}
                       />
+                      {emailTypoSuggestion && (
+                        <p className="text-xs text-light-on-surface-variant">
+                          Did you mean{" "}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setValue("email", emailTypoSuggestion, { shouldValidate: true })
+                            }
+                            className="font-semibold text-light-primary underline hover:no-underline"
+                          >
+                            {emailTypoSuggestion}
+                          </button>
+                          ?
+                        </p>
+                      )}
                       {errors.email && (
                         <p className="text-xs text-light-error">{errors.email.message}</p>
                       )}
                     </div>
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label
-                        htmlFor="confirmEmail"
-                        data-design-text-token="label-md"
-                        className="font-label text-label-md text-light-on-surface"
-                      >
-                        Re-enter Email Address
-                      </label>
-                      <input
-                        id="confirmEmail"
-                        type="email"
-                        placeholder="name@hostel.edu.in"
-                        className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                        {...register("confirmEmail")}
-                      />
-                      {errors.confirmEmail && (
-                        <p className="text-xs text-light-error">{errors.confirmEmail.message}</p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm lg:gap-gutter-md">
                     <div className="flex flex-col gap-gutter-xs">
                       <label
                         htmlFor="password"
@@ -602,9 +579,8 @@ export default function RegisterPage() {
                       >
                         Password (min 8 chars)
                       </label>
-                      <input
+                      <PasswordInput
                         id="password"
-                        type="password"
                         placeholder="Minimum 8 characters"
                         className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
                         {...register("password")}
@@ -612,34 +588,6 @@ export default function RegisterPage() {
                       {errors.password && (
                         <p className="text-xs text-light-error">{errors.password.message}</p>
                       )}
-                    </div>
-                    <div className="flex flex-col gap-gutter-xs">
-                      <label
-                        htmlFor="preferredPlanType"
-                        data-design-text-token="label-md"
-                        className="font-label text-label-md text-light-on-surface"
-                      >
-                        Meal Plan
-                      </label>
-                      <select
-                        id="preferredPlanType"
-                        className="w-full px-3 py-2.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md focus:border-light-primary focus:ring-1 focus:ring-light-primary"
-                        {...register("preferredPlanType")}
-                      >
-                        {plans.length > 0 ? (
-                          plans.map((p) => (
-                            <option key={p.id} value={p.type}>
-                              {p.name} ({p.durationDays} days - {formatInr(p.feePaise)})
-                            </option>
-                          ))
-                        ) : (
-                          <>
-                            <option value={PlanType.MONTHLY}>Monthly (30 days)</option>
-                            <option value={PlanType.SEMESTER}>Semester</option>
-                            <option value={PlanType.YEAR}>Year</option>
-                          </>
-                        )}
-                      </select>
                     </div>
                   </div>
 
@@ -649,14 +597,15 @@ export default function RegisterPage() {
                       data-design-text-token="label-md"
                       className="font-label text-label-md text-light-on-surface"
                     >
-                      Passport / Student ID Photo (Required, max 5 MB)
+                      Passport / Student ID Photo (
+                      {correctionToken ? "Optional to replace" : "Required"}, max 5 MB)
                     </label>
                     <input
                       id="photo"
                       type="file"
                       accept="image/jpeg,image/png,image/webp"
                       onChange={(e) => setPhotoFile(e.target.files?.[0] ?? null)}
-                      required
+                      required={!correctionToken}
                       className="w-full px-3 py-2 rounded bg-light-surface-subtle border border-light-outline text-light-on-surface font-body text-body-md file:mr-3 file:rounded file:border-0 file:bg-light-primary-soft file:px-3 file:py-1 file:font-label file:text-label-md file:text-light-on-primary-soft"
                     />
                   </div>
@@ -744,22 +693,24 @@ export default function RegisterPage() {
                     >
                       Sent to{" "}
                       <span
-                        id="masked-email"
+                        id="registered-email-display"
                         className="font-mono text-mono-md text-light-on-surface"
                       >
-                        {maskEmailAddress(registeredEmail)}
+                        {registeredEmail}
                       </span>
                     </p>
                   </div>
                   <button
                     id="btn-edit-email"
                     type="button"
-                    onClick={() => setStep(1)}
+                    onClick={() => {
+                      setServerError(null);
+                      setStep(1);
+                    }}
                     data-design-text-token="label-md"
                     className="font-label text-label-md text-light-primary hover:underline shrink-0"
                   >
-                    <span className="lg:hidden">Edit</span>
-                    <span className="hidden lg:inline">Edit Email</span>
+                    Change email
                   </button>
                 </div>
 

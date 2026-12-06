@@ -42,6 +42,8 @@ export async function PUT(req: NextRequest) {
       maxGuestsPerHostPerMeal: parsed.maxGuestsPerHostPerMeal,
       refundValuePaise: parsed.refundValueRupees,
       guestMealFeePaise: parsed.guestMealFeeRupees,
+      defaultPlanType: parsed.defaultPlanType,
+      emailAdminOnNewReg: parsed.emailAdminOnNewReg,
       ipAddress: extractClientIp(req.headers),
     });
 

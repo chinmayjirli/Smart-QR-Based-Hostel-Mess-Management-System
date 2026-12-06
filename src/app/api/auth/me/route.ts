@@ -28,7 +28,6 @@ export async function GET() {
             releasedUsn: profile.releasedUsn,
             messId: profile.messId,
             roomNumber: profile.roomNumber,
-            preferredPlanType: profile.preferredPlanType,
             approvalStatus: profile.approvalStatus,
             rejectionReason: profile.rejectionReason,
             suspensionReason: profile.suspensionReason,

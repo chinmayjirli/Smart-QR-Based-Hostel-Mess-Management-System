@@ -17,7 +17,6 @@ interface StudentPortalPayload {
   releasedUsn: string | null;
   messId: string | null;
   roomNumber: string;
-  preferredPlanType: PlanType;
   approvalStatus: ApprovalStatus;
   rejectionReason: string | null;
   suspensionReason: string | null;
@@ -61,12 +60,6 @@ interface TodayMealStatus {
   refundPaise: number;
 }
 
-const PLAN_LABELS: Record<PlanType, string> = {
-  MONTHLY: "Full Mess (Monthly · B / L / D)",
-  SEMESTER: "Full Mess (Semester · B / L / D)",
-  YEAR: "Full Mess (Annual · B / L / D)",
-};
-
 function resolveActiveMealWindow(minutesOfDay: number): {
   meal: MealType;
   label: string;
@@ -101,7 +94,6 @@ export default function StudentDashboardPage() {
   const [reapplyName, setReapplyName] = useState("");
   const [reapplyUsn, setReapplyUsn] = useState("");
   const [reapplyRoom, setReapplyRoom] = useState("");
-  const [reapplyPlan, setReapplyPlan] = useState<PlanType>(PlanType.MONTHLY);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [cancellingMeal, setCancellingMeal] = useState<MealType | null>(null);
 
@@ -122,7 +114,6 @@ export default function StudentDashboardPage() {
       setReapplyName(json.name);
       setReapplyUsn(json.usn ?? json.releasedUsn ?? "");
       setReapplyRoom(json.roomNumber);
-      setReapplyPlan(json.preferredPlanType);
       setLastChecked(formatIstDateTime(new Date()));
 
       if (json.approvalStatus === ApprovalStatus.APPROVED) {
@@ -195,7 +186,6 @@ export default function StudentDashboardPage() {
         name: reapplyName,
         usn: reapplyUsn || undefined,
         roomNumber: reapplyRoom,
-        preferredPlanType: reapplyPlan,
       }),
     });
     const json = (await res.json()) as { message?: string; error?: { message: string } };
@@ -317,10 +307,10 @@ export default function StudentDashboardPage() {
                     </div>
                     <div className="flex flex-col gap-gutter-xs">
                       <span className="font-label text-label-md text-light-on-surface-variant">
-                        Selected Meal Plan
+                        Application Status
                       </span>
                       <span className="font-label text-label-md lg:text-label-lg text-light-on-surface">
-                        {PLAN_LABELS[data.preferredPlanType]}
+                        Awaiting Warden Review
                       </span>
                     </div>
                   </div>
@@ -471,24 +461,6 @@ export default function StudentDashboardPage() {
                       className="w-full px-3 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
                     />
                   </div>
-                  <div className="flex flex-col gap-gutter-xs">
-                    <label
-                      htmlFor="rPlan"
-                      className="font-label text-label-md text-light-on-surface"
-                    >
-                      Preferred Plan
-                    </label>
-                    <select
-                      id="rPlan"
-                      value={reapplyPlan}
-                      onChange={(e) => setReapplyPlan(e.target.value as PlanType)}
-                      className="w-full px-3 py-2 rounded bg-light-surface border border-light-outline text-light-on-surface font-body text-body-md"
-                    >
-                      <option value={PlanType.MONTHLY}>Monthly</option>
-                      <option value={PlanType.SEMESTER}>Semester</option>
-                      <option value={PlanType.YEAR}>Year</option>
-                    </select>
-                  </div>
                 </div>
                 <button
                   type="submit"
@@ -536,7 +508,7 @@ export default function StudentDashboardPage() {
                           {data.messId}
                         </span>{" "}
                         · Room {data.roomNumber} ·{" "}
-                        {activeSub ? `${activeSub.planType} Plan` : data.preferredPlanType}
+                        {activeSub ? `${activeSub.planType} Plan` : "Active Mess Plan"}
                       </p>
                     </div>
 

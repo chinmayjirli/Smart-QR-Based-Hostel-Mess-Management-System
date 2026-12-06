@@ -1,3 +1,4 @@
+import { PlanType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 
 export const settingsRepository = {
@@ -28,6 +29,8 @@ export const settingsRepository = {
     maxGuestsPerHostPerMeal: number;
     refundValuePaise: number;
     guestMealFeePaise: number;
+    defaultPlanType: PlanType;
+    emailAdminOnNewReg: boolean;
     createdById: string;
   }) {
     return prisma.mealSetting.upsert({
@@ -44,6 +47,8 @@ export const settingsRepository = {
         maxGuestsPerHostPerMeal: data.maxGuestsPerHostPerMeal,
         refundValuePaise: data.refundValuePaise,
         guestMealFeePaise: data.guestMealFeePaise,
+        defaultPlanType: data.defaultPlanType,
+        emailAdminOnNewReg: data.emailAdminOnNewReg,
         createdById: data.createdById,
       },
       create: data,

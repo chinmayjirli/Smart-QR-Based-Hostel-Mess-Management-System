@@ -35,7 +35,6 @@ export async function getOwnStudentPortalData(userId: string) {
     releasedUsn: profile.releasedUsn,
     messId: profile.messId,
     roomNumber: profile.roomNumber,
-    preferredPlanType: profile.preferredPlanType,
     approvalStatus: profile.approvalStatus,
     rejectionReason: profile.rejectionReason,
     suspensionReason: profile.suspensionReason,

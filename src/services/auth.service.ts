@@ -1,9 +1,11 @@
-import { OtpPurpose, PlanType, Role } from "@prisma/client";
+import { ApprovalStatus, OtpPurpose, Role } from "@prisma/client";
 import {
   createLoginChallengeToken,
+  createRegistrationCorrectionToken,
   createSessionToken,
   TRUSTED_DEVICE_TTL_SECONDS,
   verifyLoginChallengeToken,
+  verifyRegistrationCorrectionToken,
 } from "@/lib/auth/session";
 import { BadRequestError, ConflictError, UnauthorizedError } from "@/lib/errors";
 import {
@@ -36,9 +38,9 @@ export interface RegisterStudentInput {
   phone: string;
   email: string;
   password: string;
-  preferredPlanType: PlanType;
   turnstileToken: string;
-  photoBuffer: Buffer;
+  photoBuffer: Buffer | null;
+  correctionToken?: string;
   ipAddress: string;
 }
 
@@ -55,6 +57,82 @@ export async function registerStudent(
 
   const normalizedEmail = input.email.trim().toLowerCase();
   const normalizedUsn = input.usn.trim().toUpperCase();
+
+  const correction = input.correctionToken
+    ? verifyRegistrationCorrectionToken(input.correctionToken)
+    : null;
+
+  if (correction) {
+    const existingDraft = await userRepository.findById(correction.userId);
+    if (
+      existingDraft &&
+      existingDraft.role === Role.STUDENT &&
+      !existingDraft.emailVerifiedAt &&
+      existingDraft.studentProfile?.id === correction.profileId &&
+      existingDraft.studentProfile.approvalStatus === ApprovalStatus.PENDING
+    ) {
+      const existingUsn = await userRepository.findStudentProfileByUsn(normalizedUsn);
+      if (existingUsn && existingUsn.id !== correction.profileId) {
+        throw new ConflictError("This USN is already associated with an account.", "USN_EXISTS");
+      }
+
+      const existingEmailUser = await userRepository.findByEmail(normalizedEmail);
+      if (existingEmailUser && existingEmailUser.id !== correction.userId) {
+        throw new BadRequestError(
+          "Unable to complete registration with these details. Please verify your inputs or sign in.",
+          "REGISTRATION_UNAVAILABLE"
+        );
+      }
+
+      let photoPaths: { thumbPath?: string; fullPath?: string } = {};
+      if (input.photoBuffer) {
+        const processed = await processStudentPhoto(input.photoBuffer);
+        photoPaths = await storeStudentPhotos(processed);
+      }
+
+      const passwordHash = await hashPassword(input.password);
+      const phoneEncrypted = encryptPhone(input.phone);
+
+      const { user, profile } = await userRepository.updateUnverifiedStudentDraft({
+        userId: correction.userId,
+        profileId: correction.profileId,
+        email: normalizedEmail,
+        name: input.name.trim(),
+        passwordHash,
+        usn: normalizedUsn,
+        roomNumber: input.roomNumber.trim(),
+        phoneEncrypted,
+        photoThumbPath: photoPaths.thumbPath,
+        photoFullPath: photoPaths.fullPath,
+      });
+
+      const otpRes = await issueOtp({
+        email: normalizedEmail,
+        purpose: OtpPurpose.REGISTRATION,
+        recipientName: user.name,
+      });
+
+      const nextCorrectionToken = createRegistrationCorrectionToken({
+        userId: user.id,
+        profileId: profile.id,
+      });
+
+      return {
+        userId: user.id,
+        profileId: profile.id,
+        email: user.email,
+        correctionToken: nextCorrectionToken,
+        ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
+        message: otpRes.demoOtpCode
+          ? `Registration submitted. Demo Mode (Gmail SMTP not configured): your OTP is ${otpRes.demoOtpCode}.`
+          : "Registration submitted. Enter the 6-digit OTP sent to your email.",
+      };
+    }
+  }
+
+  if (!input.photoBuffer) {
+    throw new BadRequestError("Student photo upload is required.", "PHOTO_REQUIRED");
+  }
 
   const existingUsn = await userRepository.findStudentProfileByUsn(normalizedUsn);
   if (existingUsn) {
@@ -85,7 +163,6 @@ export async function registerStudent(
     phoneEncrypted,
     photoThumbPath: thumbPath,
     photoFullPath: fullPath,
-    preferredPlanType: input.preferredPlanType,
     consentAcceptedAt: new Date(),
   });
 
@@ -98,7 +175,6 @@ export async function registerStudent(
     afterJson: {
       usn: profile.usn,
       roomNumber: profile.roomNumber,
-      preferredPlanType: profile.preferredPlanType,
       approvalStatus: profile.approvalStatus,
     },
     ipAddress: input.ipAddress,
@@ -110,10 +186,16 @@ export async function registerStudent(
     recipientName: user.name,
   });
 
+  const correctionToken = createRegistrationCorrectionToken({
+    userId: user.id,
+    profileId: profile.id,
+  });
+
   return {
     userId: user.id,
     profileId: profile.id,
     email: user.email,
+    correctionToken,
     ...(otpRes.demoOtpCode ? { demoOtpCode: otpRes.demoOtpCode } : {}),
     message: otpRes.demoOtpCode
       ? `Registration submitted. Demo Mode (Gmail SMTP not configured): your OTP is ${otpRes.demoOtpCode}.`

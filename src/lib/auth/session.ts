@@ -114,6 +114,36 @@ export function verifyLoginChallengeToken(
   return { userId: payload.userId, email: payload.email, role: payload.role };
 }
 
+export function createRegistrationCorrectionToken(input: {
+  userId: string;
+  profileId: string;
+  now?: Date;
+}): string {
+  const nowMs = (input.now ?? new Date()).getTime();
+  return encodeSignedToken({
+    kind: "reg_correction",
+    userId: input.userId,
+    profileId: input.profileId,
+    expiresAt: nowMs + 15 * 60 * 1000,
+  });
+}
+
+export function verifyRegistrationCorrectionToken(
+  token: string,
+  now: Date = new Date()
+): { userId: string; profileId: string } | null {
+  const payload = decodeSignedToken<{
+    kind?: string;
+    userId?: string;
+    profileId?: string;
+    expiresAt?: number;
+  }>(token);
+  if (!payload || payload.kind !== "reg_correction") return null;
+  if (!payload.userId || !payload.profileId || !payload.expiresAt) return null;
+  if (payload.expiresAt <= now.getTime()) return null;
+  return { userId: payload.userId, profileId: payload.profileId };
+}
+
 export async function setSessionCookie(token: string, maxAgeSeconds: number): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.set(SESSION_COOKIE_NAME, token, {

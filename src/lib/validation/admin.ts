@@ -86,6 +86,8 @@ export const updateMealSettingsSchema = z.object({
   maxGuestsPerHostPerMeal: z.number().int().min(1).max(10),
   refundValueRupees: rupeeAmountSchema,
   guestMealFeeRupees: rupeeAmountSchema,
+  defaultPlanType: z.nativeEnum(PlanType).optional(),
+  emailAdminOnNewReg: z.boolean().optional(),
 });
 
 export const upsertTermSchema = z
@@ -133,5 +135,4 @@ export const studentReapplySchema = z.object({
   usn: usnSchema.optional(),
   roomNumber: z.string().trim().min(1).max(20),
   phone: phoneSchema.optional(),
-  preferredPlanType: z.nativeEnum(PlanType),
 });

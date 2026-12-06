@@ -78,6 +78,8 @@ export async function getActiveMealSettings(istDate: string = toIstDateString())
     maxGuestsPerHostPerMeal: 3,
     refundValuePaise: 4000,
     guestMealFeePaise: 6000,
+    defaultPlanType: PlanType.MONTHLY,
+    emailAdminOnNewReg: false,
     createdById: null,
     createdAt: new Date(),
   };
@@ -101,6 +103,8 @@ export async function updateMealSettings(input: {
   maxGuestsPerHostPerMeal: number;
   refundValuePaise: number;
   guestMealFeePaise: number;
+  defaultPlanType?: PlanType;
+  emailAdminOnNewReg?: boolean;
   ipAddress: string;
   now?: Date;
 }) {
@@ -135,6 +139,8 @@ export async function updateMealSettings(input: {
     maxGuestsPerHostPerMeal: input.maxGuestsPerHostPerMeal,
     refundValuePaise: input.refundValuePaise,
     guestMealFeePaise: input.guestMealFeePaise,
+    defaultPlanType: input.defaultPlanType ?? PlanType.MONTHLY,
+    emailAdminOnNewReg: input.emailAdminOnNewReg ?? false,
     createdById: input.adminUserId,
   });
 

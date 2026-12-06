@@ -16,7 +16,7 @@ const QUOTES = [
   '"Plan your week\'s meals in seconds with live breakfast, lunch & dinner updates."',
 ];
 
-export function WelcomeHero() {
+export function WelcomeHero({ signedInHomeRoute = null }: { signedInHomeRoute?: string | null }) {
   const router = useRouter();
   const [hIdx, setHIdx] = useState(1);
   const [qIdx, setQIdx] = useState(0);
@@ -24,6 +24,16 @@ export function WelcomeHero() {
   const [quotePhase, setQuotePhase] = useState<"idle" | "exiting" | "entering">("idle");
   const [motionPaused, setMotionPaused] = useState(false);
   const [transitionToast, setTransitionToast] = useState<string | null>(null);
+  const [signedOutOverride, setSignedOutOverride] = useState(false);
+  const activeHomeRoute = signedOutOverride ? null : signedInHomeRoute;
+
+  const handleSignOut = async () => {
+    setTransitionToast("Signing out...");
+    await fetch("/api/auth/logout", { method: "POST" });
+    setSignedOutOverride(true);
+    setTransitionToast(null);
+    router.refresh();
+  };
 
   useEffect(() => {
     const prefersReduced =
@@ -256,16 +266,29 @@ export function WelcomeHero() {
               <span data-design-text-token="label-md">Lunch Live</span>
             </span>
 
-            <Link
-              href="/login"
-              onClick={(e) => navigateWithToast(e, "/login", "Opening Login...")}
-              data-component-id="button-secondary"
-              data-component-type="button"
-              data-component-variant="secondary"
-              className="inline-flex items-center justify-center gap-gutter-sm px-2.5 py-1.5 lg:px-gutter-md lg:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-md lg:text-label-lg shrink-0 transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
-            >
-              <span data-design-text-token="label-md">Sign in</span>
-            </Link>
+            {activeHomeRoute ? (
+              <Link
+                href={activeHomeRoute}
+                onClick={(e) => navigateWithToast(e, activeHomeRoute, "Opening Dashboard...")}
+                data-component-id="button-secondary"
+                data-component-type="button"
+                data-component-variant="secondary"
+                className="inline-flex items-center justify-center gap-gutter-sm px-2.5 py-1.5 lg:px-gutter-md lg:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-md lg:text-label-lg shrink-0 transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+              >
+                <span data-design-text-token="label-md">Open dashboard</span>
+              </Link>
+            ) : (
+              <Link
+                href="/login"
+                onClick={(e) => navigateWithToast(e, "/login", "Opening Login...")}
+                data-component-id="button-secondary"
+                data-component-type="button"
+                data-component-variant="secondary"
+                className="inline-flex items-center justify-center gap-gutter-sm px-2.5 py-1.5 lg:px-gutter-md lg:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-md lg:text-label-lg shrink-0 transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+              >
+                <span data-design-text-token="label-md">Sign in</span>
+              </Link>
+            )}
           </div>
         </div>
       </header>
@@ -323,39 +346,79 @@ export function WelcomeHero() {
 
           {/* Action Buttons */}
           <div className="flex flex-col gap-gutter-xs lg:gap-gutter-sm max-w-sm">
-            <Link
-              href="/register"
-              onClick={(e) => navigateWithToast(e, "/register", "Opening Registration...")}
-              data-component-id="button-with-icon"
-              data-component-type="button"
-              data-component-variant="with-icon"
-              className="group w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
-            >
-              <span data-design-text-token="label-lg">Registration</span>
-              <span
-                className="material-symbols-outlined text-body-lg transition-transform duration-press-feedback group-hover:translate-x-0.5"
-                aria-hidden="true"
-              >
-                arrow_forward
-              </span>
-            </Link>
+            {activeHomeRoute ? (
+              <>
+                <Link
+                  href={activeHomeRoute}
+                  onClick={(e) => navigateWithToast(e, activeHomeRoute, "Opening Dashboard...")}
+                  data-component-id="button-with-icon"
+                  data-component-type="button"
+                  data-component-variant="with-icon"
+                  className="group w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+                >
+                  <span data-design-text-token="label-lg">Open dashboard</span>
+                  <span
+                    className="material-symbols-outlined text-body-lg transition-transform duration-press-feedback group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  >
+                    arrow_forward
+                  </span>
+                </Link>
 
-            <Link
-              href="/login"
-              onClick={(e) => navigateWithToast(e, "/login", "Opening Login...")}
-              data-component-id="button-secondary-hero"
-              data-component-type="button"
-              data-component-variant="secondary"
-              className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2"
-            >
-              <span
-                className="material-symbols-outlined text-body-lg text-light-on-surface-variant"
-                aria-hidden="true"
-              >
-                login
-              </span>
-              <span data-design-text-token="label-lg">Login</span>
-            </Link>
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  data-component-id="button-secondary-hero"
+                  data-component-type="button"
+                  data-component-variant="secondary"
+                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2"
+                >
+                  <span
+                    className="material-symbols-outlined text-body-lg text-light-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    logout
+                  </span>
+                  <span data-design-text-token="label-lg">Sign out</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/register"
+                  onClick={(e) => navigateWithToast(e, "/register", "Opening Registration...")}
+                  data-component-id="button-with-icon"
+                  data-component-type="button"
+                  data-component-variant="with-icon"
+                  className="group w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+                >
+                  <span data-design-text-token="label-lg">Registration</span>
+                  <span
+                    className="material-symbols-outlined text-body-lg transition-transform duration-press-feedback group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  >
+                    arrow_forward
+                  </span>
+                </Link>
+
+                <Link
+                  href="/login"
+                  onClick={(e) => navigateWithToast(e, "/login", "Opening Login...")}
+                  data-component-id="button-secondary-hero"
+                  data-component-type="button"
+                  data-component-variant="secondary"
+                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-3 lg:py-3.5 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-lg transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2"
+                >
+                  <span
+                    className="material-symbols-outlined text-body-lg text-light-on-surface-variant"
+                    aria-hidden="true"
+                  >
+                    login
+                  </span>
+                  <span data-design-text-token="label-lg">Login</span>
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Auto-Changing Food Quote */}

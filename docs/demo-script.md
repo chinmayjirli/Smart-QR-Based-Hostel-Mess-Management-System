@@ -31,9 +31,9 @@ This script guides a smooth 10-minute presentation for your project guide using 
 
 1. **(Home `/` on Student Window)**: Show today's published pure-veg menu without logging in (mobile-responsive layout, PWA installable banner).
 2. Click **Register** (`/register`):
-   - Fill Name (`"Kavya Sharma"`), Email (`"kavya@college.edu"`), Confirm Email, USN (`"1MS23CS099"`), Room (`"B-105"`), Phone (`"9876543210"`), Password, upload any clear photo, accept consent, and pass Cloudflare Turnstile.
-   - Click **Register** -> app redirects to OTP verification.
-3. Read the 6-digit OTP from the Gmail inbox (or console/capture log in local dev), submit OTP -> **Dashboard (`/dashboard`)** shows `Status: PENDING`, **no MESS ID yet**, and photo thumbnail served via short-lived signed URL.
+   - Fill Name (`"Kavya Sharma"`), USN (`"1MS23CS099"`), Room (`"B-105"`), Phone (`"9876543210"`), Email (`"kavya@college.edu"`), and Password (with show/hide toggle), upload any clear photo, and accept consent.
+   - Click **Register & Send Email OTP** -> step 2 displays `"kavya@college.edu"` with a **Change email** link back to step 1 if typed incorrectly.
+3. Read the 6-digit OTP from the Gmail inbox (or console/capture log in local dev), submit OTP -> app automatically signs the student in and opens **`/pending`** showing **"Waiting for admin approval"**, `"Account Under Review"`, photo thumbnail, and auto-polling status check.
 
 ---
 
@@ -42,11 +42,11 @@ This script guides a smooth 10-minute presentation for your project guide using 
 1. **(Admin Window)**: Navigate directly to the hidden staff URL `/admin/login` (or sign in via `/login` — role-based routing automatically sends admins to `/admin` after mandatory OTP). Sign in with `admin@example.edu` / `ChangeMeStrongPass123!`.
    - Point out to the guide: **Admins require an email OTP on every login** (no "Remember this device" bypass). Enter the OTP.
 2. **(Admin Dashboard `/admin`)**:
-   - Point out **Pending Approvals** (highlighting `1ms23cs012@demo.edu` as `>24 hours`), **Today's Meal Counts**, and **Plans Expiring Soon** (`1ms23cs010@demo.edu`).
-3. Go to **Students (`/admin/students`)** -> **Pending Queue**:
-   - Click **Approve** on `"Kavya Sharma"`, pick Monthly plan (`₹3000.00`), payment mode (`UPI`), reference note, and confirm.
+   - Point out the top-bar **Notifications** bell badge, `"New registration"` item in the bell dropdown, and **Pending Approvals** queue (plus `1ms23cs012@demo.edu` highlighted as `>24 hours`), **Today's Meal Counts**, and **Plans Expiring Soon** (`1ms23cs010@demo.edu`).
+3. On `/admin` or **Students (`/admin/students`)** -> **Pending Queue**:
+   - Click **Approve** on `"Kavya Sharma"`, confirm the plan (default `MONTHLY` from Settings, `₹3000.00`), payment mode (`UPI`), and reference note.
    - Mention: Concurrent clicks by two admins use a PostgreSQL conditional transaction so the first wins and the second gets HTTP `409 Conflict`.
-4. **(Student Window)**: Reload `/dashboard` -> Student now sees **`APPROVED`**, assigned `MESS-XXXX` ID, and 30-day plan dates in IST.
+4. **(Student Window — No Manual Reload)**: Within a few seconds on `/pending`, the student automatically sees **"You are approved! Your MESS ID is MESS-XXXX"** and transitions straight to **`/dashboard`** with active 30-day plan dates in IST.
 
 ---
 

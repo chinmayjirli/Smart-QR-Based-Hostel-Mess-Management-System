@@ -2,14 +2,22 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType, PaymentMode } from "@prisma/client";
-import jsQR from "jsqr";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { GateQrScanner } from "@/components/scanner/gate-qr-scanner";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  INVALID_PAUSE_RESUME_MS,
+  VALID_PAUSE_RESUME_MS,
+  getCameraErrorDetails,
+  getCameraStatusBadge,
+  type FriendlyCameraError,
+  type ScannerCameraStatus,
+} from "@/lib/scanner/camera-errors";
 import { toIstDateString } from "@/lib/time/ist";
 
 interface ScanResultDto {
@@ -26,10 +34,16 @@ interface ScanResultDto {
 }
 
 export default function AdminScannerPage() {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [cameraActive, setCameraActive] = useState(false);
-  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraStatus, setCameraStatus] = useState<ScannerCameraStatus>("idle");
+  const [cameraPaused, setCameraPaused] = useState(false);
+  const [pauseOutcome, setPauseOutcome] = useState<{
+    valid: boolean;
+    verdict: string;
+    message: string;
+  } | null>(null);
+  const [cameraError, setCameraError] = useState<FriendlyCameraError | null>(null);
+  const [cameraNotice, setCameraNotice] = useState<string | null>(null);
   const [manualToken, setManualToken] = useState("");
   const [lastResult, setLastResult] = useState<ScanResultDto | null>(null);
 
@@ -48,9 +62,18 @@ export default function AdminScannerPage() {
   const [verifiedCount, setVerifiedCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
 
-  const lastScannedRef = useRef<{ token: string; ts: number }>({ token: "", ts: 0 });
+  const resumeTimerRef = useRef<number | null>(null);
 
-  const submitQrToken = useCallback(async (token: string) => {
+  const clearResumeTimer = useCallback(() => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearResumeTimer, [clearResumeTimer]);
+
+  const submitQrToken = useCallback(async (token: string): Promise<ScanResultDto> => {
     const res = await fetch("/api/admin/scanner/scan", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -77,65 +100,111 @@ export default function AdminScannerPage() {
       },
       ...prev.slice(0, 4),
     ]);
+    return json;
   }, []);
 
-  useEffect(() => {
-    if (!cameraActive) return;
-    let stream: MediaStream | null = null;
-    let rafId = 0;
-    let stopped = false;
+  const startCamera = useCallback(() => {
+    clearResumeTimer();
+    setCameraNotice(null);
+    setPauseOutcome(null);
+    setCameraPaused(false);
+    if (typeof window !== "undefined" && !window.isSecureContext) {
+      const err = getCameraErrorDetails({ kind: "insecure-context" });
+      setCameraError(err);
+      setCameraStatus(err.status);
+      setCameraActive(false);
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      const err = getCameraErrorDetails({ kind: "unsupported" });
+      setCameraError(err);
+      setCameraStatus(err.status);
+      setCameraActive(false);
+      return;
+    }
+    setCameraError(null);
+    setCameraStatus("starting");
+    setCameraActive(true);
+  }, [clearResumeTimer]);
 
-    const startCamera = async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
-        });
-        if (!videoRef.current || stopped) return;
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-
-        const scanFrame = () => {
-          if (stopped || !videoRef.current || !canvasRef.current) return;
-          const video = videoRef.current;
-          const canvas = canvasRef.current;
-          if (video.readyState === video.HAVE_ENOUGH_DATA) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-            const ctx = canvas.getContext("2d");
-            if (ctx) {
-              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-              const code = jsQR(imgData.data, imgData.width, imgData.height);
-              if (code?.data) {
-                const nowMs = Date.now();
-                if (
-                  code.data !== lastScannedRef.current.token ||
-                  nowMs - lastScannedRef.current.ts > 2500
-                ) {
-                  lastScannedRef.current = { token: code.data, ts: nowMs };
-                  void submitQrToken(code.data);
-                }
-              }
-            }
-          }
-          rafId = requestAnimationFrame(scanFrame);
-        };
-        rafId = requestAnimationFrame(scanFrame);
-      } catch {
-        setCameraError(
-          "Camera unavailable (requires HTTPS and camera permission). Use manual paste or MESS ID lookup below."
-        );
-        setCameraActive(false);
+  const stopCamera = useCallback(
+    (reason?: string) => {
+      clearResumeTimer();
+      setCameraActive(false);
+      setCameraPaused(false);
+      setPauseOutcome(null);
+      setCameraStatus("idle");
+      if (reason) {
+        setCameraNotice(reason);
       }
-    };
+    },
+    [clearResumeTimer],
+  );
 
-    void startCamera();
-    return () => {
-      stopped = true;
-      cancelAnimationFrame(rafId);
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [cameraActive, submitQrToken]);
+  const handleResumeScanner = useCallback(() => {
+    clearResumeTimer();
+    setCameraPaused(false);
+    setPauseOutcome(null);
+    setCameraStatus("scanning");
+  }, [clearResumeTimer]);
+
+  const handleCameraReady = useCallback(() => {
+    setCameraError(null);
+    setCameraStatus((prev) => (prev === "paused" ? "paused" : "scanning"));
+  }, []);
+
+  const handleCameraError = useCallback(
+    (err: FriendlyCameraError) => {
+      clearResumeTimer();
+      setCameraError(err);
+      setCameraStatus(err.status);
+      setCameraPaused(false);
+      setCameraActive(false);
+    },
+    [clearResumeTimer],
+  );
+
+  const handleCameraTokenDecoded = useCallback(
+    (token: string) => {
+      clearResumeTimer();
+      setCameraPaused(true);
+      setCameraStatus("paused");
+
+      void (async () => {
+        try {
+          const result = await submitQrToken(token);
+          const isValid = result.verdict === "VALID";
+          setPauseOutcome({
+            valid: isValid,
+            verdict: result.verdict,
+            message: result.message,
+          });
+          resumeTimerRef.current = window.setTimeout(
+            () => {
+              resumeTimerRef.current = null;
+              setCameraPaused(false);
+              setPauseOutcome(null);
+              setCameraStatus((prev) => (prev === "paused" ? "scanning" : prev));
+            },
+            isValid ? VALID_PAUSE_RESUME_MS : INVALID_PAUSE_RESUME_MS,
+          );
+        } catch {
+          setPauseOutcome({
+            valid: false,
+            verdict: "INVALID",
+            message: "Unable to verify pass right now.",
+          });
+          resumeTimerRef.current = window.setTimeout(() => {
+            resumeTimerRef.current = null;
+            setCameraPaused(false);
+            setPauseOutcome(null);
+            setCameraStatus((prev) => (prev === "paused" ? "scanning" : prev));
+          }, INVALID_PAUSE_RESUME_MS);
+        }
+      })();
+    },
+    [clearResumeTimer, submitQrToken],
+  );
 
   const handleManualAction = async (action: "LOOKUP" | "MANUAL_SERVE" | "LATE_OVERRIDE") => {
     const res = await fetch("/api/admin/scanner/manual", {
@@ -192,6 +261,24 @@ export default function AdminScannerPage() {
   const totalScans = verifiedCount + rejectedCount;
   const passRate = totalScans > 0 ? `${Math.round((verifiedCount / totalScans) * 100)}%` : "—";
 
+  const statusBadge = getCameraStatusBadge(cameraStatus);
+  const statusPillClasses =
+    statusBadge.tone === "green"
+      ? "bg-light-success-container text-light-on-success-container"
+      : statusBadge.tone === "red"
+        ? "bg-light-error-container text-light-on-error-container"
+        : statusBadge.tone === "yellow"
+          ? "bg-light-warning-container text-light-on-warning-container"
+          : "bg-light-surface-container text-light-on-surface-variant";
+  const statusDotClasses =
+    statusBadge.tone === "green"
+      ? "bg-light-success"
+      : statusBadge.tone === "red"
+        ? "bg-light-error"
+        : statusBadge.tone === "yellow"
+          ? "bg-light-warning"
+          : "bg-light-outline";
+
   return (
     <AdminShell>
       <div className="space-y-6">
@@ -205,23 +292,29 @@ export default function AdminScannerPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-light-success-container px-3 py-1.5 font-label text-xs font-semibold text-light-on-success-container">
-              <span className="h-2 w-2 rounded-full bg-light-success" aria-hidden="true" />
-              {cameraActive ? "Camera · Live" : "Counter · Ready"}
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-label text-xs font-semibold ${statusPillClasses}`}
+              data-testid="scanner-status-pill"
+            >
+              <span className={`h-2 w-2 rounded-full ${statusDotClasses}`} aria-hidden="true" />
+              {statusBadge.label}
             </span>
             <Button
               variant={cameraActive ? "destructive" : "default"}
               onClick={() => {
-                setCameraError(null);
-                setCameraActive((prev) => !prev);
+                if (cameraActive) {
+                  stopCamera();
+                } else {
+                  startCamera();
+                }
               }}
             >
-              {cameraActive ? "Stop Camera" : "Start Camera Scanner"}
+              {cameraActive ? "Stop Camera Scanner" : "Start Camera Scanner"}
             </Button>
           </div>
         </header>
 
-        {cameraError && <Alert variant="warning">{cameraError}</Alert>}
+        {cameraNotice && <Alert variant="default">{cameraNotice}</Alert>}
 
         {/* Main 12-Col Stitch Scanner + Instant Result Split */}
         <section className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-12 items-stretch">
@@ -241,32 +334,20 @@ export default function AdminScannerPage() {
               </span>
             </div>
 
-            {cameraActive ? (
-              <div className="relative overflow-hidden rounded-md border border-light-outline-variant bg-charcoal">
-                <video ref={videoRef} className="max-h-72 w-full object-cover" playsInline muted />
-                <canvas ref={canvasRef} className="hidden" />
-              </div>
-            ) : (
-              <div className="relative flex min-h-60 flex-col items-center justify-center gap-4 overflow-hidden rounded-md bg-charcoal p-gutter-lg text-white">
-                <div className="flex w-full items-center justify-between text-xs">
-                  <span className="rounded bg-light-secondary px-2.5 py-1 font-label text-light-on-secondary">
-                    HD Optical Scanner
-                  </span>
-                  <span className="font-mono text-light-on-secondary/80">Dining Gate A</span>
-                </div>
-                <div className="relative flex h-40 w-40 items-center justify-center">
-                  <span className="absolute left-0 top-0 h-6 w-6 rounded-tl-sm border-l-2 border-t-2 border-light-primary-container" />
-                  <span className="absolute right-0 top-0 h-6 w-6 rounded-tr-sm border-r-2 border-t-2 border-light-primary-container" />
-                  <span className="absolute bottom-0 left-0 h-6 w-6 rounded-bl-sm border-b-2 border-l-2 border-light-primary-container" />
-                  <span className="absolute bottom-0 right-0 h-6 w-6 rounded-br-sm border-b-2 border-r-2 border-light-primary-container" />
-                  <div className="mm-scan-beam absolute inset-x-3 top-1 h-0.5 rounded-full bg-light-primary-container" />
-                  <span className="font-mono text-xs text-white/80">Gate Viewfinder Ready</span>
-                </div>
-                <span className="font-label text-xs text-white/75">
-                  Start Camera Scanner or paste rotating token below
-                </span>
-              </div>
-            )}
+            <GateQrScanner
+              active={cameraActive}
+              paused={cameraPaused}
+              pauseOutcome={pauseOutcome}
+              gateName="Dining Gate A"
+              status={cameraStatus}
+              error={cameraError}
+              onStartRequested={startCamera}
+              onStopRequested={stopCamera}
+              onResumeRequested={handleResumeScanner}
+              onCameraReady={handleCameraReady}
+              onCameraError={handleCameraError}
+              onTokenDecoded={handleCameraTokenDecoded}
+            />
 
             <form
               onSubmit={(e) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MealType } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { Alert } from "@/components/ui/alert";
@@ -13,6 +13,10 @@ import { toIstDateString } from "@/lib/time/ist";
 
 interface MenuDayDto {
   mealDate: string;
+  dayName?: string;
+  cycleDayNumber?: number;
+  cycleWeek?: 1 | 2;
+  rotationWeek?: 1 | 2 | 3 | 4;
   meals: Array<{
     mealType: MealType;
     source: string;
@@ -21,71 +25,196 @@ interface MenuDayDto {
   }>;
 }
 
+interface CycleEntryDto {
+  dayIndex: number;
+  mealType: MealType;
+  dishes: string[];
+  anchorDate: string;
+  cycleLength: number;
+}
+
+const CYCLE_DAY_LABELS = [
+  "Week 1 · Monday",
+  "Week 1 · Tuesday",
+  "Week 1 · Wednesday",
+  "Week 1 · Thursday",
+  "Week 1 · Friday",
+  "Week 1 · Saturday",
+  "Week 1 · Sunday",
+  "Week 2 · Monday",
+  "Week 2 · Tuesday",
+  "Week 2 · Wednesday",
+  "Week 2 · Thursday",
+  "Week 2 · Friday",
+  "Week 2 · Saturday",
+  "Week 2 · Sunday",
+] as const;
+
 export default function AdminMenuPage() {
   const [days, setDays] = useState<MenuDayDto[]>([]);
+  const [cycleAnchor, setCycleAnchor] = useState("2026-01-05");
+  const [cycleLength, setCycleLength] = useState(14);
+  const [cycleEntries, setCycleEntries] = useState<CycleEntryDto[]>([]);
+  const [loadingMenu, setLoadingMenu] = useState(true);
+  const [saving, setSaving] = useState(false);
+
   const [mealDate, setMealDate] = useState(() => toIstDateString());
   const [mealType, setMealType] = useState<MealType>(MealType.LUNCH);
-  const [dishesText, setDishesText] = useState(
-    "Chapati, Dal Tadka, Jeera Rice, Paneer Butter Masala"
-  );
+  const [dishesText, setDishesText] = useState("Rice, Chapati, Dal Tadka, Cabbage Palya, Rasam");
   const [closeReason, setCloseReason] = useState("");
 
   const [tplDay, setTplDay] = useState(1);
   const [tplMeal, setTplMeal] = useState<MealType>(MealType.BREAKFAST);
-  const [tplDishes, setTplDishes] = useState("Idli, Vada, Sambar, Chutney");
+  const [tplDishes, setTplDishes] = useState("Idli, Sambar, Coconut Chutney");
+
+  const [editCycleDay, setEditCycleDay] = useState(0);
+  const [editCycleMeal, setEditCycleMeal] = useState<MealType>(MealType.BREAKFAST);
+  const [editCycleDishes, setEditCycleDishes] = useState("Idli, Sambar, Coconut Chutney");
+
+  const [activeCycleWeekTab, setActiveCycleWeekTab] = useState<1 | 2>(1);
+  const [calendarWeekIdx, setCalendarWeekIdx] = useState<0 | 1 | 2 | 3>(0);
 
   const [warning, setWarning] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadMenu = useCallback(async () => {
-    const res = await fetch(`/api/admin/menu?days=7`);
-    const json = (await res.json()) as { days?: MenuDayDto[] };
-    setDays(json.days ?? []);
+    setLoadingMenu(true);
+    try {
+      const res = await fetch("/api/admin/menu?days=28", { cache: "no-store" });
+      const json = (await res.json()) as {
+        days?: MenuDayDto[];
+        cycle?: { anchorDate?: string; cycleLength?: number; entries?: CycleEntryDto[] };
+        error?: { message: string };
+      };
+      if (!res.ok) {
+        setError(json.error?.message ?? "Failed to load menu data.");
+        return;
+      }
+      setDays(json.days ?? []);
+      if (json.cycle?.anchorDate) setCycleAnchor(json.cycle.anchorDate);
+      if (json.cycle?.cycleLength) setCycleLength(json.cycle.cycleLength);
+      setCycleEntries(json.cycle?.entries ?? []);
+    } catch {
+      setError("Network error while loading menu schedule.");
+    } finally {
+      setLoadingMenu(false);
+    }
   }, []);
 
   useEffect(() => {
     void loadMenu();
   }, [loadMenu]);
 
+  useEffect(() => {
+    const hit = cycleEntries.find(
+      (e) => e.dayIndex === editCycleDay && e.mealType === editCycleMeal
+    );
+    if (hit) {
+      setEditCycleDishes(hit.dishes.join(", "));
+    }
+  }, [cycleEntries, editCycleDay, editCycleMeal]);
+
   const handleSaveDaily = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setWarning(null);
     setMessage(null);
-    const dishes = dishesText
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await fetch("/api/admin/menu/daily", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealDate, mealType, dishes }),
-    });
-    const json = (await res.json()) as { warning?: string | null; error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Failed to update daily menu.");
-    if (json.warning) setWarning(json.warning);
-    setMessage(`Daily menu updated for ${mealDate} ${mealType}.`);
-    await loadMenu();
+    setSaving(true);
+    try {
+      const dishes = dishesText
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/admin/menu/daily", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mealDate, mealType, dishes }),
+      });
+      const json = (await res.json()) as { warning?: string | null; error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Failed to update daily menu.");
+      if (json.warning) setWarning(json.warning);
+      setMessage(`Daily menu updated for ${mealDate} ${mealType}.`);
+      await loadMenu();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleSaveTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setMessage(null);
-    const dishes = tplDishes
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const res = await fetch("/api/admin/menu/template", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dayOfWeek: tplDay, mealType: tplMeal, dishes }),
-    });
-    const json = (await res.json()) as { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Failed to save template.");
-    setMessage("Weekly template updated.");
-    await loadMenu();
+    setSaving(true);
+    try {
+      const dishes = tplDishes
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/admin/menu/template", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dayOfWeek: tplDay, mealType: tplMeal, dishes }),
+      });
+      const json = (await res.json()) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Failed to save template.");
+      setMessage("Weekly template updated.");
+      await loadMenu();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveCycleEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setMessage(null);
+    setSaving(true);
+    try {
+      const updatedDishes = editCycleDishes
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (updatedDishes.length === 0) {
+        setError("Enter at least one dish name.");
+        return;
+      }
+
+      const nextEntriesMap = new Map<
+        string,
+        { dayIndex: number; mealType: MealType; dishes: string[] }
+      >();
+      for (const existing of cycleEntries) {
+        nextEntriesMap.set(`${existing.dayIndex}:${existing.mealType}`, {
+          dayIndex: existing.dayIndex,
+          mealType: existing.mealType,
+          dishes: existing.dishes,
+        });
+      }
+      nextEntriesMap.set(`${editCycleDay}:${editCycleMeal}`, {
+        dayIndex: editCycleDay,
+        mealType: editCycleMeal,
+        dishes: updatedDishes,
+      });
+
+      const res = await fetch("/api/admin/menu/cycle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cycleLength: Math.max(cycleLength, 14),
+          anchorDate: cycleAnchor,
+          entries: Array.from(nextEntriesMap.values()),
+        }),
+      });
+      const json = (await res.json()) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Failed to save 14-day cycle entry.");
+      setMessage(
+        `Saved ${CYCLE_DAY_LABELS[editCycleDay] ?? `Day ${editCycleDay + 1}`} ${editCycleMeal} in the 14-day cycle.`
+      );
+      await loadMenu();
+    } finally {
+      setSaving(false);
+    }
   };
 
   const handleCloseMeal = async () => {
@@ -94,16 +223,39 @@ export default function AdminMenuPage() {
       return;
     }
     setError(null);
-    const res = await fetch("/api/admin/menu/close-meal", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealDate, mealType, reason: closeReason }),
-    });
-    const json = (await res.json()) as { closedCount?: number; error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Could not close meal.");
-    setMessage(`Meal closed for everyone. ${json.closedCount ?? 0} student(s) credited.`);
-    await loadMenu();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/menu/close-meal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mealDate, mealType, reason: closeReason }),
+      });
+      const json = (await res.json()) as { closedCount?: number; error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Could not close meal.");
+      setMessage(`Meal closed for everyone. ${json.closedCount ?? 0} student(s) credited.`);
+      await loadMenu();
+    } finally {
+      setSaving(false);
+    }
   };
+
+  const cycleDaysForWeek = useMemo(() => {
+    const startIdx = activeCycleWeekTab === 1 ? 0 : 7;
+    return Array.from({ length: 7 }, (_, offset) => {
+      const dayIndex = startIdx + offset;
+      const getDishes = (meal: MealType) =>
+        cycleEntries.find((e) => e.dayIndex === dayIndex && e.mealType === meal)?.dishes ?? [];
+      return {
+        dayIndex,
+        label: CYCLE_DAY_LABELS[dayIndex] ?? `Day ${dayIndex + 1}`,
+        breakfast: getDishes(MealType.BREAKFAST),
+        lunch: getDishes(MealType.LUNCH),
+        dinner: getDishes(MealType.DINNER),
+      };
+    });
+  }, [activeCycleWeekTab, cycleEntries]);
+
+  const calendarSlice = days.slice(calendarWeekIdx * 7, calendarWeekIdx * 7 + 7);
 
   return (
     <AdminShell>
@@ -114,23 +266,25 @@ export default function AdminMenuPage() {
               Veg Menu Management
             </h1>
             <p className="font-body text-sm text-light-on-surface-variant">
-              Publish daily veg dishes, configure weekly templates, or handle emergency meal
-              closures.
+              Manage the finalized 14-day rotating menu (Week 1 &amp; Week 2 repeat into Weeks 3
+              &amp; 4), publish daily overrides, or handle emergency closures.
             </p>
           </div>
           <span className="rounded-full bg-light-success-container px-3 py-1 font-label text-xs font-semibold text-light-on-success-container">
-            100% Pure Veg Kitchen
+            100% Pure Veg Kitchen · {cycleLength}-Day Cycle
           </span>
         </header>
         {error && <Alert variant="destructive">{error}</Alert>}
         {warning && <Alert variant="warning">{warning}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}
 
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Daily Menu Override &amp; Meal Closure</CardTitle>
-              <CardDescription>Overrides weekly template and repeating cycle.</CardDescription>
+              <CardDescription>
+                Overrides weekly template and repeating 14-day cycle.
+              </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleSaveDaily} className="space-y-3">
@@ -159,7 +313,9 @@ export default function AdminMenuPage() {
                     required
                   />
                 </div>
-                <Button type="submit">Publish Daily Menu</Button>
+                <Button type="submit" disabled={saving}>
+                  Publish Daily Menu
+                </Button>
               </form>
 
               <div className="border-t pt-3 space-y-2">
@@ -170,7 +326,12 @@ export default function AdminMenuPage() {
                     value={closeReason}
                     onChange={(e) => setCloseReason(e.target.value)}
                   />
-                  <Button type="button" variant="destructive" onClick={handleCloseMeal}>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={saving}
+                    onClick={handleCloseMeal}
+                  >
                     Close Meal
                   </Button>
                 </div>
@@ -180,8 +341,67 @@ export default function AdminMenuPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Weekly Template</CardTitle>
-              <CardDescription>Used when no daily override exists.</CardDescription>
+              <CardTitle className="text-base">14-Day Cycle Editor</CardTitle>
+              <CardDescription>
+                Anchor: {cycleAnchor} · Edit Week 1 or Week 2 repeating entries in DB.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleSaveCycleEntry} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    aria-label="Cycle Day"
+                    className="flex h-10 rounded-md border border-input bg-background px-2 text-sm"
+                    value={editCycleDay}
+                    onChange={(e) => setEditCycleDay(Number(e.target.value))}
+                  >
+                    {CYCLE_DAY_LABELS.map((label, idx) => (
+                      <option key={label} value={idx}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Cycle Meal"
+                    className="flex h-10 rounded-md border border-input bg-background px-2 text-sm"
+                    value={editCycleMeal}
+                    onChange={(e) => setEditCycleMeal(e.target.value as MealType)}
+                  >
+                    <option value={MealType.BREAKFAST}>Breakfast</option>
+                    <option value={MealType.LUNCH}>Lunch</option>
+                    <option value={MealType.DINNER}>Dinner</option>
+                  </select>
+                </div>
+                <div>
+                  <Label>Cycle Anchor Date (Monday recommended)</Label>
+                  <Input
+                    type="date"
+                    value={cycleAnchor}
+                    onChange={(e) => setCycleAnchor(e.target.value)}
+                    required
+                  />
+                </div>
+                <div>
+                  <Label>Veg Dishes (comma-separated)</Label>
+                  <Input
+                    value={editCycleDishes}
+                    onChange={(e) => setEditCycleDishes(e.target.value)}
+                    required
+                  />
+                </div>
+                <Button type="submit" disabled={saving}>
+                  Save 14-Day Cycle Slot
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Weekly Template Override</CardTitle>
+              <CardDescription>
+                Optional 7-day override (takes precedence over 14-day cycle when populated).
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <form onSubmit={handleSaveTemplate} className="space-y-3">
@@ -223,7 +443,7 @@ export default function AdminMenuPage() {
                     required
                   />
                 </div>
-                <Button type="submit" variant="secondary">
+                <Button type="submit" variant="secondary" disabled={saving}>
                   Save Weekly Template
                 </Button>
               </form>
@@ -231,14 +451,124 @@ export default function AdminMenuPage() {
           </Card>
         </div>
 
+        {/* Complete 14-Day Finalized Cycle Organized by Week 1 and Week 2 */}
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Upcoming 7 Days Effective Menu</CardTitle>
+          <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">
+                14-Day Master Menu (Week 1 &amp; Week 2 · Repeats in Weeks 3 &amp; 4)
+              </CardTitle>
+              <CardDescription>
+                Loaded directly from PostgreSQL cycle records ({cycleEntries.length} entries). Click
+                any meal to load it into the 14-Day Cycle Editor.
+              </CardDescription>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={activeCycleWeekTab === 1 ? "default" : "outline"}
+                onClick={() => setActiveCycleWeekTab(1)}
+              >
+                Week 1 (Days 1–7)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeCycleWeekTab === 2 ? "default" : "outline"}
+                onClick={() => setActiveCycleWeekTab(2)}
+              >
+                Week 2 (Days 8–14)
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {days.map((d) => (
+            {loadingMenu ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                Loading 14-day cycle from database...
+              </p>
+            ) : cycleEntries.length === 0 ? (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                No 14-day cycle entries stored yet. Run database migrations or seed scripts.
+              </p>
+            ) : (
+              cycleDaysForWeek.map((day) => (
+                <div key={day.dayIndex} className="rounded-lg border p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="font-semibold">
+                      Day {day.dayIndex + 1} — {day.label}
+                    </p>
+                    <Badge variant="outline">
+                      Repeats Week {activeCycleWeekTab === 1 ? "1 & 3" : "2 & 4"}
+                    </Badge>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {[
+                      { type: MealType.BREAKFAST, title: "Breakfast", items: day.breakfast },
+                      { type: MealType.LUNCH, title: "Lunch", items: day.lunch },
+                      { type: MealType.DINNER, title: "Dinner", items: day.dinner },
+                    ].map((slot) => (
+                      <button
+                        key={slot.type}
+                        type="button"
+                        onClick={() => {
+                          setEditCycleDay(day.dayIndex);
+                          setEditCycleMeal(slot.type);
+                        }}
+                        className="rounded bg-muted/40 p-2 text-left transition hover:bg-muted"
+                      >
+                        <strong className="block">{slot.title}</strong>
+                        <p className="mt-1 text-muted-foreground">
+                          {slot.items.length > 0 ? slot.items.join(" + ") : "Not set"}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        {/* 4-Week Calendar Preview (28 Days) */}
+        <Card>
+          <CardHeader className="flex flex-wrap flex-row items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">
+                Repeating 4-Week Calendar Preview (28 Days)
+              </CardTitle>
+              <CardDescription>
+                Shows effective dishes per date after applying daily overrides over the 14-day
+                rotation.
+              </CardDescription>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {([0, 1, 2, 3] as const).map((idx) => (
+                <Button
+                  key={idx}
+                  type="button"
+                  size="sm"
+                  variant={calendarWeekIdx === idx ? "default" : "outline"}
+                  onClick={() => setCalendarWeekIdx(idx)}
+                >
+                  Week {idx + 1} (Days {idx * 7 + 1}–{idx * 7 + 7})
+                </Button>
+              ))}
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {calendarSlice.map((d) => (
               <div key={d.mealDate} className="rounded-lg border p-3 text-xs space-y-1">
-                <p className="font-semibold">{d.mealDate}</p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold">
+                    {d.mealDate} {d.dayName ? `(${d.dayName})` : ""}
+                  </p>
+                  {d.rotationWeek && (
+                    <Badge variant="outline">
+                      Rotation Week {d.rotationWeek} · Cycle Day {d.cycleDayNumber}
+                    </Badge>
+                  )}
+                </div>
                 <div className="grid gap-2 sm:grid-cols-3">
                   {d.meals.map((m) => (
                     <div key={m.mealType} className="rounded bg-muted/40 p-2">
@@ -249,7 +579,7 @@ export default function AdminMenuPage() {
                         </Badge>
                       </div>
                       <p className="mt-1 text-muted-foreground">
-                        {m.dishes.length > 0 ? m.dishes.join(", ") : "menu not published"}
+                        {m.dishes.length > 0 ? m.dishes.join(" + ") : "menu not published"}
                       </p>
                     </div>
                   ))}

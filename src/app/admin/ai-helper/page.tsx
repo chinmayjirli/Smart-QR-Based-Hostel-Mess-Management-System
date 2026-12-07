@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -28,14 +28,43 @@ interface AiHelperResponse {
   ingredients: IngredientRow[];
 }
 
+interface MenuDishCoverage {
+  normalizedDishName: string;
+  displayName: string;
+  usedIn: string[];
+  status: "CACHED" | "MISSING";
+  recipeSource: string | null;
+  ingredientCount: number;
+}
+
 export default function AdminAiHelperPage() {
   const [dishName, setDishName] = useState("Masala Dosa");
   const [studentCount, setStudentCount] = useState(120);
   const [result, setResult] = useState<AiHelperResponse | null>(null);
   const [editableRows, setEditableRows] = useState<IngredientRow[]>([]);
+  const [menuDishes, setMenuDishes] = useState<MenuDishCoverage[]>([]);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const loadRecipeCoverage = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ai-ingredients", { cache: "no-store" });
+      if (!res.ok) {
+        setCoverageError("Could not load menu dish recipe coverage.");
+        return;
+      }
+      const json = (await res.json()) as { menuDishes?: MenuDishCoverage[] };
+      setMenuDishes(json.menuDishes ?? []);
+    } catch {
+      setCoverageError("Network error while loading recipe coverage.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadRecipeCoverage();
+  }, [loadRecipeCoverage]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -53,6 +82,7 @@ export default function AdminAiHelperPage() {
       setResult(json);
       if (json.ingredients.length > 0) {
         setEditableRows(json.ingredients);
+        void loadRecipeCoverage();
       } else {
         setEditableRows([{ name: "", quantityPerServing: 50, unit: "g" }]);
       }
@@ -89,6 +119,7 @@ export default function AdminAiHelperPage() {
     setResult(json);
     setEditableRows(json.ingredients);
     setMessage("Saved edited per-serving recipe to cache for future reuse.");
+    await loadRecipeCoverage();
   };
 
   return (
@@ -214,6 +245,46 @@ export default function AdminAiHelperPage() {
             )}
           </CardContent>
         </Card>
+
+        {menuDishes.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                14-Day Menu Dish Recipe Coverage (
+                {menuDishes.filter((d) => d.status === "CACHED").length}/{menuDishes.length} Cached)
+              </CardTitle>
+              <CardDescription>
+                Unique dishes extracted from the active menu. Select any dish to estimate or edit
+                per-serving ingredients; uncached items are explicitly flagged as Missing.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {coverageError && <Alert variant="warning">{coverageError}</Alert>}
+              <div className="flex flex-wrap gap-2">
+                {menuDishes.map((dish) => (
+                  <button
+                    key={dish.normalizedDishName}
+                    type="button"
+                    onClick={() => setDishName(dish.displayName)}
+                    title={`Used in: ${dish.usedIn.join(", ")}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition ${
+                      dish.status === "CACHED"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
+                        : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                    }`}
+                  >
+                    <span className="font-medium">{dish.displayName}</span>
+                    <span className="text-[11px] opacity-80">
+                      {dish.status === "CACHED"
+                        ? `${dish.ingredientCount} items`
+                        : "Missing recipe"}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </AdminShell>
   );

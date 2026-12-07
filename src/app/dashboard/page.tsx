@@ -781,7 +781,7 @@ export default function StudentDashboardPage() {
                     href="/menu"
                     className="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-md text-light-primary hover:bg-light-surface-container-low"
                   >
-                    <span>View Full 7-Day Weekly Menu</span>
+                    <span>View Full 14-Day Rotating Menu</span>
                     <span className="material-symbols-outlined text-body-md" aria-hidden="true">
                       arrow_forward
                     </span>

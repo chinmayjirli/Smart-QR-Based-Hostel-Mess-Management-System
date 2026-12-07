@@ -74,7 +74,7 @@ export default function MenuOfflineFallbackPage() {
         {!menu ? (
           <Alert variant="warning">
             No cached menu snapshot is stored in this browser yet. Open this page once while online
-            to cache the 7-day veg menu.
+            to cache the 14-day veg menu.
           </Alert>
         ) : (
           <div className="grid gap-4">
@@ -82,7 +82,7 @@ export default function MenuOfflineFallbackPage() {
               <Card key={day.mealDate}>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">{day.mealDate}</CardTitle>
-                  <CardDescription>7-day cached mess schedule</CardDescription>
+                  <CardDescription>14-day cached rotating mess schedule</CardDescription>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-3 text-xs">
                   {day.meals.map((m) => (

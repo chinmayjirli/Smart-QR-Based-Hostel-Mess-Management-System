@@ -13,7 +13,13 @@ const cacheStore = new Map<
 
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
+    menuCycle: {
+      findMany: vi.fn(async () => []),
+    },
     recipeCache: {
+      findMany: vi.fn(async () =>
+        Array.from(cacheStore.values()).map((v) => ({ ...v, updatedAt: new Date() }))
+      ),
       findUnique: vi.fn(async ({ where }: { where: { normalizedDishName: string } }) => {
         return cacheStore.get(where.normalizedDishName) ?? null;
       }),
@@ -57,6 +63,7 @@ vi.mock("@/repositories/audit-log.repository", () => ({
 import {
   APPROXIMATE_DISCLAIMER,
   getOrGenerateScaledIngredients,
+  listMenuDishRecipeCoverage,
   saveRecipeCacheEdit,
   scaleIngredientsForCount,
 } from "../ai-helper.service";
@@ -124,5 +131,26 @@ describe("ai-helper.service", () => {
     );
     expect(res.fallbackRequired).toBe(true);
     expect(res.source).toBe("MANUAL_FALLBACK");
+  });
+
+  it("maps unique finalized menu dishes to cached vs missing recipes without inventing values", async () => {
+    await saveRecipeCacheEdit({
+      adminUserId: "admin_1",
+      dishName: "Chapati",
+      ingredients: [{ name: "Whole wheat flour", quantityPerServing: 70, unit: "g" }],
+      studentCount: 100,
+      ipAddress: "127.0.0.1",
+    });
+
+    const coverage = await listMenuDishRecipeCoverage();
+    const chapati = coverage.find((d) => d.normalizedDishName === "chapati");
+    const paneer = coverage.find((d) => d.normalizedDishName === "paneer butter masala");
+    expect(chapati?.status).toBe("CACHED");
+    expect(chapati?.ingredientCount).toBe(1);
+    expect(chapati?.recipeSource).toBe("ADMIN_EDITED");
+    expect(paneer?.status).toBe("MISSING");
+    expect(paneer?.ingredientCount).toBe(0);
+    // Deduplicated across 14 lunches and dinners
+    expect(coverage.filter((d) => d.normalizedDishName === "chapati")).toHaveLength(1);
   });
 });

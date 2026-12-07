@@ -2,7 +2,13 @@ import { ApprovalStatus, CancellationStatus, MealType, Role } from "@prisma/clie
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError } from "@/lib/errors";
 import { type Clock, resolveNow } from "@/lib/time/clock";
-import { addIstDays, diffIstDays, getIstDayOfWeek, toIstDateString } from "@/lib/time/ist";
+import { addIstDays, diffIstDays, toIstDateString } from "@/lib/time/ist";
+import {
+  FINALIZED_14_DAY_CYCLE_ENTRIES,
+  FINALIZED_MENU_ANCHOR_DATE,
+  FINALIZED_MENU_CYCLE_LENGTH,
+  resolveCyclePosition,
+} from "@/lib/menu/finalized-menu";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { getMealScheduleForDate } from "@/services/lifecycle.service";
 import { sendNotification } from "@/services/notification.service";
@@ -12,11 +18,10 @@ export const EMERGENCY_MENU_WINDOW_MS = 60 * 60 * 1000; // 60 minutes after menu
 export function normalizeDishName(raw: string): { display: string; normalized: string } {
   const collapsed = raw.trim().replace(/\s+/g, " ");
   const normalized = collapsed.toLowerCase();
-  const display = collapsed
-    .split(" ")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
-    .join(" ");
+  const display = normalized.replace(
+    /(^|[\s(/-])([a-z])/g,
+    (_, prefix: string, ch: string) => `${prefix}${ch.toUpperCase()}`
+  );
   return { display, normalized };
 }
 
@@ -153,8 +158,12 @@ export async function getResolvedMenuForRange(startDate: string, daysCount: numb
   const dailyMap = new Map(dailyItems.map((item) => [`${item.mealDate}:${item.mealType}`, item]));
   const templateMap = new Map(templates.map((t) => [`${t.dayOfWeek}:${t.mealType}`, t]));
 
+  const effectiveAnchor = cycleEntries[0]?.anchorDate ?? FINALIZED_MENU_ANCHOR_DATE;
+  const effectiveCycleLen = cycleEntries[0]?.cycleLength ?? FINALIZED_MENU_CYCLE_LENGTH;
+
   const days = dates.map((mealDate) => {
-    const dayOfWeek = getIstDayOfWeek(mealDate);
+    const position = resolveCyclePosition(mealDate, effectiveAnchor, effectiveCycleLen);
+    const dayOfWeek = position.dayOfWeek;
     const meals = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((mealType) => {
       const dailyItem = dailyMap.get(`${mealDate}:${mealType}`) ?? null;
       const weeklyTemplate = templateMap.get(`${dayOfWeek}:${mealType}`) ?? null;
@@ -169,10 +178,71 @@ export async function getResolvedMenuForRange(startDate: string, daysCount: numb
       });
     });
 
-    return { mealDate, dayOfWeek, meals };
+    return {
+      mealDate,
+      dayOfWeek,
+      dayName: position.dayName,
+      cycleDayIndex: position.cycleDayIndex,
+      cycleDayNumber: position.cycleDayNumber,
+      cycleWeek: position.cycleWeek,
+      rotationWeek: position.rotationWeek,
+      meals,
+    };
   });
 
-  return { startDate, endDate, days };
+  return {
+    startDate,
+    endDate,
+    anchorDate: effectiveAnchor,
+    cycleLength: effectiveCycleLen,
+    days,
+  };
+}
+
+export async function getMenuCycleConfig() {
+  const rows = await prisma.menuCycle.findMany({
+    orderBy: [{ dayIndex: "asc" }, { mealType: "asc" }],
+  });
+  return {
+    anchorDate: rows[0]?.anchorDate ?? FINALIZED_MENU_ANCHOR_DATE,
+    cycleLength: rows[0]?.cycleLength ?? FINALIZED_MENU_CYCLE_LENGTH,
+    entries: rows,
+  };
+}
+
+export async function syncFinalized14DayMenu(input: {
+  adminUserId?: string;
+  anchorDate?: string;
+  clearWeeklyTemplates?: boolean;
+}) {
+  const anchorDate = input.anchorDate ?? FINALIZED_MENU_ANCHOR_DATE;
+  return prisma.$transaction(async (tx) => {
+    if (input.clearWeeklyTemplates !== false) {
+      await tx.menuTemplate.deleteMany({});
+    }
+    await tx.menuCycle.deleteMany({});
+
+    for (const entry of FINALIZED_14_DAY_CYCLE_ENTRIES) {
+      const { displayDishes, normalizedDishes } = normalizeDishList(entry.dishes);
+      await tx.menuCycle.create({
+        data: {
+          cycleLength: FINALIZED_MENU_CYCLE_LENGTH,
+          dayIndex: entry.dayIndex,
+          mealType: entry.mealType,
+          dishes: displayDishes,
+          normalizedDishes,
+          anchorDate,
+          ...(input.adminUserId ? { updatedById: input.adminUserId } : {}),
+        },
+      });
+    }
+
+    return {
+      anchorDate,
+      cycleLength: FINALIZED_MENU_CYCLE_LENGTH,
+      entryCount: FINALIZED_14_DAY_CYCLE_ENTRIES.length,
+    };
+  });
 }
 
 export async function upsertDailyMenu(input: {
@@ -399,6 +469,20 @@ export async function upsertMenuCycle(input: {
       });
       created.push(row);
     }
+
+    await tx.menuHistory.create({
+      data: {
+        sourceType: "CYCLE",
+        targetKey: `${input.anchorDate}:${input.cycleLength}d`,
+        mealType: created[0]?.mealType ?? MealType.BREAKFAST,
+        afterJson: {
+          cycleLength: input.cycleLength,
+          anchorDate: input.anchorDate,
+          entryCount: created.length,
+        },
+        changedById: input.adminUserId,
+      },
+    });
 
     await auditLogRepository.insert(
       {

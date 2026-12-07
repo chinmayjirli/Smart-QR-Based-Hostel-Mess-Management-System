@@ -7,6 +7,10 @@ import { nowIst, toIstDateString } from "@/lib/time/ist";
 
 interface MenuDayDto {
   mealDate: string;
+  dayName?: string;
+  cycleDayNumber?: number;
+  cycleWeek?: 1 | 2;
+  rotationWeek?: 1 | 2 | 3 | 4;
   meals: Array<{
     mealType: MealType;
     source: string;
@@ -34,10 +38,11 @@ function resolveServingMeal(minutes: number): MealType | null {
 export default function StudentMenuPage() {
   const [days, setDays] = useState<MenuDayDto[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(() => toIstDateString());
+  const [weekOffset, setWeekOffset] = useState<number>(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/student/menu?days=7")
+    fetch("/api/student/menu?days=28")
       .then((res) => res.json())
       .then((json: { days?: MenuDayDto[] }) => {
         const loaded = json.days ?? [];
@@ -47,7 +52,8 @@ export default function StudentMenuPage() {
       .finally(() => setLoading(false));
   }, []);
 
-  const currentDay = days.find((d) => d.mealDate === selectedDate) ?? days[0];
+  const visibleDays = days.slice(weekOffset * 7, weekOffset * 7 + 7);
+  const currentDay = days.find((d) => d.mealDate === selectedDate) ?? visibleDays[0] ?? days[0];
   const ist = nowIst();
   const isToday = selectedDate === toIstDateString();
   const servingNow = isToday ? resolveServingMeal(ist.minutesOfDay) : null;
@@ -66,10 +72,15 @@ export default function StudentMenuPage() {
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm lg:gap-gutter-md">
             <div className="flex flex-col gap-gutter-xs">
               <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface">
-                Weekly Mess Menu
+                Weekly &amp; 14-Day Rotating Menu
               </h1>
               <p className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant">
-                {selectedDate} · {isToday ? "Today's Kitchen Plan" : "Upcoming Kitchen Plan"}
+                {selectedDate}
+                {currentDay?.rotationWeek
+                  ? ` · Rotation Week ${currentDay.rotationWeek} (Cycle Week ${currentDay.cycleWeek})`
+                  : ""}
+                {" · "}
+                {isToday ? "Today's Kitchen Plan" : "Upcoming Kitchen Plan"}
               </p>
             </div>
             <span className="font-label text-label-sm lg:text-label-md px-2.5 lg:px-3 py-1 lg:py-1.5 rounded-full bg-light-success-container text-light-on-success-container shrink-0">
@@ -77,13 +88,41 @@ export default function StudentMenuPage() {
             </span>
           </div>
 
+          {/* 4-Week Calendar Window Selector */}
+          {days.length > 7 && (
+            <div className="flex flex-wrap gap-1.5">
+              {[0, 1, 2, 3].map((idx) => {
+                const slice = days.slice(idx * 7, idx * 7 + 7);
+                if (slice.length === 0) return null;
+                const active = weekOffset === idx;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setWeekOffset(idx);
+                      if (slice[0]) setSelectedDate(slice[0].mealDate);
+                    }}
+                    className={
+                      active
+                        ? "px-2.5 py-1 rounded font-label text-label-sm bg-light-primary text-light-on-primary shadow-sm"
+                        : "px-2.5 py-1 rounded font-label text-label-sm bg-light-surface-subtle text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface"
+                    }
+                  >
+                    {idx === 0 ? "Current 7 Days" : `Days ${idx * 7 + 1}–${idx * 7 + slice.length}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* 7-Day Date Selector */}
           <div
             role="tablist"
             aria-label="Select day of week"
             className="grid grid-cols-7 gap-1 pt-gutter-xs lg:pt-gutter-sm border-t border-light-outline-variant"
           >
-            {days.map((d) => {
+            {visibleDays.map((d) => {
               const { weekday, dayNum } = formatDayShort(d.mealDate);
               const active = d.mealDate === selectedDate;
               return (
@@ -228,7 +267,7 @@ export default function StudentMenuPage() {
             </span>
           </div>
           <div className="flex flex-wrap gap-1.5 pt-1">
-            {["Masala Chaas", "Fresh Salad", "Papad & Pickle", "Green Chutney"].map((item) => (
+            {["Masala Chaas", "Fresh Salad", "Pickle", "Green Chutney"].map((item) => (
               <span
                 key={item}
                 className="px-2.5 py-1 rounded-full bg-light-surface-subtle border border-light-outline-variant font-body text-body-sm text-light-on-surface"

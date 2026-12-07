@@ -26,7 +26,8 @@
     "db:demo-reset": "tsx prisma/demo-reset.ts",
     "demo:seed": "tsx prisma/demo-seed.ts",
     "demo:reset": "tsx prisma/demo-reset.ts",
-    "demo:verify": "tsx prisma/demo-verify.ts"
+    "demo:verify": "tsx prisma/demo-verify.ts",
+    "menu:update": "tsx prisma/update-menu.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.0.1",

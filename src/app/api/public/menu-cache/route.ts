@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const todayIst = toIstDateString();
-    const menu = await getResolvedMenuForRange(todayIst, 7);
+    const menu = await getResolvedMenuForRange(todayIst, 14);
     return NextResponse.json(menu, {
       status: 200,
       headers: {

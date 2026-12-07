@@ -7,6 +7,7 @@ import { extractClientIp } from "@/lib/security/rate-limit";
 import {
   getOrGenerateScaledIngredients,
   listCachedRecipes,
+  listMenuDishRecipeCoverage,
   saveRecipeCacheEdit,
 } from "@/services/ai-helper.service";
 
@@ -35,8 +36,11 @@ const editSchema = z.object({
 export async function GET() {
   try {
     await requireAuth(Role.ADMIN);
-    const recipes = await listCachedRecipes();
-    return NextResponse.json({ recipes });
+    const [recipes, menuDishes] = await Promise.all([
+      listCachedRecipes(),
+      listMenuDishRecipeCoverage(),
+    ]);
+    return NextResponse.json({ recipes, menuDishes });
   } catch (err) {
     return handleApiError(err);
   }

@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { PrismaClient, PlanType, Role } from "@prisma/client";
+import { syncFinalized14DayMenu } from "../src/services/menu.service";
 
 const prisma = new PrismaClient();
 
@@ -97,6 +98,8 @@ async function main() {
       },
     });
   }
+
+  await syncFinalized14DayMenu({ adminUserId: admin.id, clearWeeklyTemplates: true });
 
   console.info(`Seed complete. Initial admin: ${admin.email}`);
 }

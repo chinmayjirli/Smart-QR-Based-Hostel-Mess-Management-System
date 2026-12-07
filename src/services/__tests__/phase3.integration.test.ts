@@ -1,11 +1,18 @@
-import { ApprovalStatus, PaymentMode, PlanType, Role } from "@prisma/client";
+import { ApprovalStatus, MealType, PaymentMode, PlanType, Role } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
+import { hashPassword } from "@/lib/security/crypto";
 import { createFixedClock } from "@/lib/time/clock";
 import { studentRepository } from "@/repositories/student.repository";
+import { listMenuDishRecipeCoverage, saveRecipeCacheEdit } from "@/services/ai-helper.service";
 import { approvePendingStudent } from "@/services/approval.service";
 import { registerStudent, verifyRegistrationOtp } from "@/services/auth.service";
+import {
+  getResolvedMenuForRange,
+  syncFinalized14DayMenu,
+  upsertDailyMenu,
+} from "@/services/menu.service";
 import { getAdminNotificationSummary } from "@/services/notification.service";
 import { generateReport, getAdminDashboardSummary } from "@/services/report.service";
 import { seedDemoDataset } from "../../../prisma/demo-seed";
@@ -30,6 +37,7 @@ async function resetTestDatabase() {
       "menu_cycles",
       "menu_templates",
       "menu_items",
+      "recipes_cache",
       "terms",
       "meal_settings",
       "subscriptions",
@@ -183,5 +191,90 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
     } finally {
       process.env.DEMO_MODE = prevDemoMode;
     }
+  });
+
+  it("syncs the finalized 14-day menu cleanly without legacy templates, resolves 4-week rotation, honors daily overrides, and reports recipe coverage", async () => {
+    const admin = await prisma.user.create({
+      data: {
+        email: "menu.admin@example.edu",
+        name: "Menu Admin",
+        passwordHash: await hashPassword("MenuAdminPass123!"),
+        role: Role.ADMIN,
+        isActive: true,
+        emailVerifiedAt: new Date(),
+      },
+    });
+    await prisma.mealSetting.create({
+      data: {
+        effectiveFrom: "2026-01-01",
+        breakfastStartMin: 450,
+        breakfastEndMin: 630,
+        lunchStartMin: 750,
+        lunchEndMin: 900,
+        dinnerStartMin: 1200,
+        dinnerEndMin: 1290,
+        cutoffMinutesBefore: 240,
+        guestCutoffMinutesBefore: 120,
+        maxGuestsPerHostPerMeal: 3,
+        refundValuePaise: 4000,
+        guestMealFeePaise: 6000,
+        createdById: admin.id,
+      },
+    });
+
+    // Simulate legacy weekly template rows left in DB prior to migration
+    await prisma.menuTemplate.create({
+      data: {
+        dayOfWeek: 1,
+        mealType: MealType.BREAKFAST,
+        dishes: ["Jolada Rotti"],
+        normalizedDishes: ["jolada rotti"],
+        updatedById: admin.id,
+      },
+    });
+
+    const synced = await syncFinalized14DayMenu({ adminUserId: admin.id });
+    expect(synced.entryCount).toBe(42);
+    expect(await prisma.menuTemplate.count()).toBe(0);
+    expect(await prisma.menuCycle.count()).toBe(42);
+
+    // Week 1 starts Monday 2026-12-07
+    const fourWeeks = await getResolvedMenuForRange("2026-12-07", 28);
+    expect(fourWeeks.days).toHaveLength(28);
+    expect(fourWeeks.days[0]?.meals[0]?.dishes).toEqual(["Idli", "Sambar", "Coconut Chutney"]);
+    expect(fourWeeks.days[5]?.meals[2]?.dishes).toEqual(["Vegetable Pulao", "Curd"]);
+    expect(fourWeeks.days[13]?.meals[0]?.dishes).toEqual(["Vegetable Poha", "Banana"]);
+    // Week 3 matches Week 1; Week 4 matches Week 2
+    expect(fourWeeks.days[14]?.meals[0]?.dishes).toEqual(fourWeeks.days[0]?.meals[0]?.dishes);
+    expect(fourWeeks.days[27]?.meals[0]?.dishes).toEqual(fourWeeks.days[13]?.meals[0]?.dishes);
+
+    // Admin daily override takes precedence for 2026-12-07 Lunch without disturbing Week 3
+    await upsertDailyMenu({
+      adminUserId: admin.id,
+      mealDate: "2026-12-07",
+      mealType: MealType.LUNCH,
+      dishes: ["Pongal", "Curd"],
+      ipAddress: "127.0.0.1",
+      clock: createFixedClock(new Date("2026-12-07T01:00:00.000Z")),
+    });
+    const afterOverride = await getResolvedMenuForRange("2026-12-07", 21);
+    expect(afterOverride.days[0]?.meals[1]?.source).toBe("DAILY");
+    expect(afterOverride.days[0]?.meals[1]?.dishes).toEqual(["Pongal", "Curd"]);
+    expect(afterOverride.days[14]?.meals[1]?.source).toBe("CYCLE");
+    expect(afterOverride.days[14]?.meals[1]?.dishes).toContain("Chapati");
+
+    // Recipe coverage reflects missing vs cached without inventing values
+    const beforeCoverage = await listMenuDishRecipeCoverage();
+    expect(beforeCoverage.every((d) => d.status === "MISSING")).toBe(true);
+    await saveRecipeCacheEdit({
+      adminUserId: admin.id,
+      dishName: "Chapati",
+      ingredients: [{ name: "Whole wheat flour", quantityPerServing: 70, unit: "g" }],
+      studentCount: 100,
+      ipAddress: "127.0.0.1",
+    });
+    const afterCoverage = await listMenuDishRecipeCoverage();
+    expect(afterCoverage.find((d) => d.normalizedDishName === "chapati")?.status).toBe("CACHED");
+    expect(afterCoverage.find((d) => d.normalizedDishName === "sambar")?.status).toBe("MISSING");
   });
 });

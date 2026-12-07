@@ -202,7 +202,25 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     await expect(adminPage.getByText("ALREADY_SERVED", { exact: true })).toBeVisible();
   }
 
-  // 5. Admin Reports and Student pagination load cleanly with seeded data
+  // 5. Verify Student /menu 14-day rotation, Admin /admin/menu Week 1 & Week 2, pagination, and Reports
+  await studentPage.goto("/menu");
+  await expect(
+    studentPage.getByRole("heading", { name: /Weekly & 14-Day Rotating Menu/i })
+  ).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(studentPage.getByText(/Rotation Week \d+ \(Cycle Week [12]\)/)).toBeVisible();
+  await expect(studentPage.getByText(/Jolada Rotti/i)).toHaveCount(0);
+
+  await adminPage.goto("/admin/menu");
+  await expect(adminPage.getByText(/14-Day Master Menu/i)).toBeVisible({ timeout: 15000 });
+  await expect(adminPage.getByText(/Idli \+ Sambar \+ Coconut Chutney/i).first()).toBeVisible();
+  await adminPage
+    .getByRole("button", { name: /Week 2 \(Days 8–14\)/i })
+    .first()
+    .click();
+  await expect(adminPage.getByText(/Vegetable Poha \+ Banana/i).first()).toBeVisible();
+
   await adminPage.goto("/admin/students");
   await expect(adminPage.getByText(/51 Shown/i)).toBeVisible({ timeout: 15000 });
   await expect(adminPage.getByText(/Page 1 of 4/i)).toBeVisible();

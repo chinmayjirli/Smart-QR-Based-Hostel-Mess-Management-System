@@ -34,15 +34,11 @@ import { markComplaintReadByAdmin, submitComplaint } from "../src/services/compl
 import { getMealCountsAndEnsureSnapshot } from "../src/services/counts.service";
 import { prebookGuestsForStudent, recordWalkInGuest } from "../src/services/guest.service";
 import { getMealScheduleForDate } from "../src/services/lifecycle.service";
-import { normalizeDishList, upsertDailyMenu } from "../src/services/menu.service";
+import { FINALIZED_MENU_ANCHOR_DATE } from "../src/lib/menu/finalized-menu";
+import { syncFinalized14DayMenu } from "../src/services/menu.service";
 import { submitMealRating } from "../src/services/rating.service";
 import { markStudentRefundPaid } from "../src/services/refund.service";
-import {
-  CYCLE_NORTH_KARNATAKA_MENU,
-  DEMO_STUDENTS,
-  renderInitialsAvatarBuffer,
-  WEEKLY_NORTH_KARNATAKA_MENU,
-} from "./demo-data";
+import { DEMO_STUDENTS, renderInitialsAvatarBuffer } from "./demo-data";
 import { loadLocalEnvForCli } from "./demo-env";
 
 const DEMO_STUDENT_PASSWORD = "DemoStudent123!";
@@ -268,97 +264,12 @@ export async function seedDemoDataset(
       },
     }));
 
-  // 3. Seed North Karnataka Pure-Veg Weekly Template, 7-day Cycle, and Manual Overrides (30 past + today + 14 next = 45 days)
-  for (const tpl of WEEKLY_NORTH_KARNATAKA_MENU) {
-    const norm = normalizeDishList(tpl.dishes);
-    await prisma.menuTemplate.upsert({
-      where: { dayOfWeek_mealType: { dayOfWeek: tpl.dayOfWeek, mealType: tpl.mealType } },
-      update: { dishes: norm.displayDishes, normalizedDishes: norm.normalizedDishes },
-      create: {
-        dayOfWeek: tpl.dayOfWeek,
-        mealType: tpl.mealType,
-        dishes: norm.displayDishes,
-        normalizedDishes: norm.normalizedDishes,
-        updatedById: admin1.id,
-      },
-    });
-  }
-
-  const cycleAnchor = addIstDays(todayIst, -30);
-  for (const cyc of CYCLE_NORTH_KARNATAKA_MENU) {
-    const norm = normalizeDishList(cyc.dishes);
-    await prisma.menuCycle.upsert({
-      where: { dayIndex_mealType: { dayIndex: cyc.dayIndex, mealType: cyc.mealType } },
-      update: {
-        cycleLength: 7,
-        anchorDate: cycleAnchor,
-        dishes: norm.displayDishes,
-        normalizedDishes: norm.normalizedDishes,
-      },
-      create: {
-        cycleLength: 7,
-        dayIndex: cyc.dayIndex,
-        mealType: cyc.mealType,
-        dishes: norm.displayDishes,
-        normalizedDishes: norm.normalizedDishes,
-        anchorDate: cycleAnchor,
-        updatedById: admin1.id,
-      },
-    });
-  }
-
-  // Seed manual day edits & weekend specials across past 30 days and next 14 days
-  const dailyEdits: Array<{ offset: number; meal: MealType; dishes: string[]; hourMin: number }> = [
-    {
-      offset: -21,
-      meal: MealType.LUNCH,
-      dishes: ["Jolada Rotti", "Ennegayi", "Girmit Special", "Holige", "Buttermilk"],
-      hourMin: 6 * 60,
-    },
-    {
-      offset: -14,
-      meal: MealType.DINNER,
-      dishes: ["Chapati", "Mixed Veg Curry", "Veg Biryani", "Mysore Pak"],
-      hourMin: 11 * 60,
-    },
-    {
-      offset: -7,
-      meal: MealType.BREAKFAST,
-      dishes: ["Shavige Bath", "Vada", "Sambar", "Coconut Chutney"],
-      hourMin: 5 * 60,
-    },
-    {
-      offset: 0,
-      meal: MealType.LUNCH,
-      dishes: ["Jolada Rotti", "Ennegayi", "Vegetable Pulao", "Dal Fry", "Curd Rice"],
-      hourMin: 6 * 60,
-    },
-    {
-      offset: 2,
-      meal: MealType.LUNCH,
-      dishes: ["Puri", "Aloo Bhaji", "Vegetable Pulao", "Mysore Pak"],
-      hourMin: 8 * 60,
-    },
-    {
-      offset: 6,
-      meal: MealType.DINNER,
-      dishes: ["Jolada Rotti", "Jhunka", "Khichdi", "Poha Holige"],
-      hourMin: 10 * 60,
-    },
-  ];
-
-  for (const edit of dailyEdits) {
-    const d = addIstDays(todayIst, edit.offset);
-    const editNow = istDateTimeToUtcDate(d, edit.hourMin);
-    await upsertDailyMenu({
-      adminUserId: edit.offset % 2 === 0 ? admin1.id : admin2.id,
-      mealDate: d,
-      mealType: edit.meal,
-      dishes: edit.dishes,
-      ipAddress: "10.0.1.10",
-      clock: createFixedClock(editNow),
-    });
-  }
+  // 3. Seed Finalized 14-Day Rotating Hostel Mess Menu (Week 1 & Week 2 -> repeats in Weeks 3 & 4)
+  await syncFinalized14DayMenu({
+    adminUserId: admin1.id,
+    anchorDate: FINALIZED_MENU_ANCHOR_DATE,
+    clearWeeklyTemplates: true,
+  });
 
   // 4. Seed Photos & Register/Verify all 50 Students via real services
   const skipPhotoImage = await renderInitialsAvatarBuffer("MessMate Demo", 0, "jpeg");
@@ -912,7 +823,7 @@ export async function seedDemoDataset(
       true,
     ],
     [
-      "Extra Jolada Rotti counter",
+      "Extra Chapati counter",
       "Please keep a second serving tray near row 2 during peak lunch.",
       true,
     ],
@@ -930,8 +841,8 @@ export async function seedDemoDataset(
       true,
     ],
     [
-      "Suggestion for Sunday breakfast",
-      "Please include Pongal alongside Masala Dosa next week.",
+      "Dinner timing feedback",
+      "Additional chutney counter on Saturday Masala Dosa dinner helped reduce wait time.",
       false,
     ],
     [
@@ -980,10 +891,10 @@ export async function seedDemoDataset(
         score: i % 5 === 0 ? 4 : 5,
         comment:
           i % 3 === 0
-            ? "Jolada rotti & ennegayi were fresh and authentic"
+            ? "Chapati, Paneer Butter Masala & Rasam were fresh"
             : i % 3 === 1
               ? "Fast QR scanning and warm sambar"
-              : "Clean dining hall and good veg variety",
+              : "Clean dining hall and consistent 14-day variety",
         clock: createFixedClock(istDateTimeToUtcDate(mealDate, 21 * 60)),
       });
     }

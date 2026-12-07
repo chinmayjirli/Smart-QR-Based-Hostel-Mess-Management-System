@@ -1,7 +1,8 @@
-import { Prisma, Role } from "@prisma/client";
+import { MealType, Prisma, Role } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError } from "@/lib/errors";
+import { FINALIZED_14_DAY_CYCLE_ENTRIES, resolveCyclePosition } from "@/lib/menu/finalized-menu";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { normalizeDishName } from "@/services/menu.service";
 
@@ -243,4 +244,102 @@ export async function listCachedRecipes() {
     orderBy: { updatedAt: "desc" },
     take: 50,
   });
+}
+
+export interface MenuDishRecipeStatus {
+  normalizedDishName: string;
+  displayName: string;
+  usedIn: string[];
+  status: "CACHED" | "MISSING";
+  recipeSource: string | null;
+  ingredientCount: number;
+}
+
+export async function listMenuDishRecipeCoverage(): Promise<MenuDishRecipeStatus[]> {
+  const [cycleRows, cachedRows] = await Promise.all([
+    prisma.menuCycle.findMany({ orderBy: [{ dayIndex: "asc" }, { mealType: "asc" }] }),
+    prisma.recipeCache.findMany(),
+  ]);
+
+  const byNormalized = new Map<
+    string,
+    { normalizedDishName: string; displayName: string; usedIn: string[] }
+  >();
+
+  const sourceEntries: Array<{
+    dayIndex: number;
+    mealType: MealType;
+    dishes: string[];
+    labelPrefix: string;
+  }> =
+    cycleRows.length > 0
+      ? cycleRows.map((c) => {
+          const pos = resolveCyclePosition(c.anchorDate, c.anchorDate, c.cycleLength);
+          const weekNum = c.dayIndex < 7 ? 1 : 2;
+          const weekdayNames = [
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+            "Sunday",
+          ];
+          const dayLabel =
+            c.cycleLength === 14 && pos.dayOfWeek === 1
+              ? (weekdayNames[c.dayIndex % 7] ?? `Day ${c.dayIndex + 1}`)
+              : `Day ${c.dayIndex + 1}`;
+          return {
+            dayIndex: c.dayIndex,
+            mealType: c.mealType,
+            dishes: c.dishes,
+            labelPrefix: c.cycleLength === 14 ? `Week ${weekNum} ${dayLabel}` : dayLabel,
+          };
+        })
+      : FINALIZED_14_DAY_CYCLE_ENTRIES.map((e) => ({
+          dayIndex: e.dayIndex,
+          mealType: e.mealType,
+          dishes: e.dishes,
+          labelPrefix: `Week ${e.week} ${e.dayName}`,
+        }));
+
+  for (const entry of sourceEntries) {
+    const slotLabel = `${entry.labelPrefix} ${entry.mealType}`;
+    for (const rawDish of entry.dishes) {
+      const { display, normalized } = normalizeDishName(rawDish);
+      if (!normalized) continue;
+      const existing = byNormalized.get(normalized);
+      if (existing) {
+        if (!existing.usedIn.includes(slotLabel)) {
+          existing.usedIn.push(slotLabel);
+        }
+      } else {
+        byNormalized.set(normalized, {
+          normalizedDishName: normalized,
+          displayName: display,
+          usedIn: [slotLabel],
+        });
+      }
+    }
+  }
+
+  const cachedMap = new Map(cachedRows.map((r) => [r.normalizedDishName, r]));
+
+  return Array.from(byNormalized.values())
+    .sort((a, b) => a.displayName.localeCompare(b.displayName))
+    .map((dish) => {
+      const cached = cachedMap.get(dish.normalizedDishName);
+      let ingredientCount = 0;
+      if (cached && Array.isArray(cached.ingredientsJson)) {
+        ingredientCount = cached.ingredientsJson.length;
+      }
+      return {
+        normalizedDishName: dish.normalizedDishName,
+        displayName: dish.displayName,
+        usedIn: dish.usedIn,
+        status: cached ? "CACHED" : "MISSING",
+        recipeSource: cached?.source ?? null,
+        ingredientCount,
+      };
+    });
 }

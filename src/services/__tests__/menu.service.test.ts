@@ -4,9 +4,14 @@ import { normalizeDishList, resolveMealMenuFromRecords } from "../menu.service";
 
 describe("menu.service precedence & normalization", () => {
   it("normalizes and deduplicates veg dish names", () => {
-    const res = normalizeDishList(["  masala   dosa ", "MASALA DOSA", "idli sambar"]);
-    expect(res.displayDishes).toEqual(["Masala Dosa", "Idli Sambar"]);
-    expect(res.normalizedDishes).toEqual(["masala dosa", "idli sambar"]);
+    const res = normalizeDishList([
+      "  masala   dosa ",
+      "MASALA DOSA",
+      "idli sambar",
+      "avalakki (poha)",
+    ]);
+    expect(res.displayDishes).toEqual(["Masala Dosa", "Idli Sambar", "Avalakki (Poha)"]);
+    expect(res.normalizedDishes).toEqual(["masala dosa", "idli sambar", "avalakki (poha)"]);
   });
 
   it("applies precedence: daily override > weekly template > cycle > unpublished", () => {

@@ -1,10 +1,5 @@
 export type ScannerCameraStatus =
-  | "idle"
-  | "starting"
-  | "scanning"
-  | "paused"
-  | "blocked"
-  | "no-camera";
+  "idle" | "starting" | "scanning" | "paused" | "blocked" | "no-camera";
 
 export type CameraErrorKind =
   | "permission-denied"
@@ -40,7 +35,7 @@ export function shouldIgnoreDuplicateScan(
   lastScanAtMs: number,
   incomingToken: string,
   nowMs: number,
-  windowMs: number = DUPLICATE_SCAN_WINDOW_MS,
+  windowMs: number = DUPLICATE_SCAN_WINDOW_MS
 ): boolean {
   if (!lastToken) return false;
   const normalized = normalizeScannedToken(incomingToken);
@@ -170,9 +165,7 @@ export function getCameraErrorDetails(error: unknown): FriendlyCameraError {
     kind: "unknown",
     title: "Unable to start camera",
     message: errMessage || "Unexpected error while opening the camera stream.",
-    instructions: [
-      "Retry starting the camera, or use Paste QR token / Manual Lookup below.",
-    ],
+    instructions: ["Retry starting the camera, or use Paste QR token / Manual Lookup below."],
     status: "blocked",
   };
 }

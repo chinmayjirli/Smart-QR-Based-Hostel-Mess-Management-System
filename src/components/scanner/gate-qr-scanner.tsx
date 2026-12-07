@@ -24,7 +24,7 @@ const DynamicYudielScannerView = dynamic(
         Loading QR optical decoder...
       </div>
     ),
-  },
+  }
 );
 
 export interface GateQrScannerProps {
@@ -189,7 +189,7 @@ export function GateQrScanner({
       setActiveCameraLabel("");
       onCameraError(friendly);
     },
-    [selectedDeviceId, handleDeviceChange, onCameraError],
+    [selectedDeviceId, handleDeviceChange, onCameraError]
   );
 
   const handleCameraReady = useCallback(
@@ -197,19 +197,26 @@ export function GateQrScanner({
       setActiveCameraLabel(label);
       onCameraReady(label);
     },
-    [onCameraReady],
+    [onCameraReady]
   );
 
   const handleDecoded = useCallback(
     (rawToken: string) => {
       const now = Date.now();
-      if (shouldIgnoreDuplicateScan(lastDecodedRef.current.token, lastDecodedRef.current.ts, rawToken, now)) {
+      if (
+        shouldIgnoreDuplicateScan(
+          lastDecodedRef.current.token,
+          lastDecodedRef.current.ts,
+          rawToken,
+          now
+        )
+      ) {
         return;
       }
       lastDecodedRef.current = { token: rawToken, ts: now };
       onTokenDecoded(rawToken);
     },
-    [onTokenDecoded],
+    [onTokenDecoded]
   );
 
   const bracketColorClass =
@@ -290,7 +297,8 @@ export function GateQrScanner({
           {/* Top viewfinder telemetry chips */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2 text-xs">
             <span className="truncate max-w-[60%] rounded bg-black/70 px-2.5 py-1 font-label text-white backdrop-blur-sm">
-              {activeCameraLabel || (status === "starting" ? "Starting camera..." : "Camera Active")}
+              {activeCameraLabel ||
+                (status === "starting" ? "Starting camera..." : "Camera Active")}
             </span>
             <span className="rounded bg-black/70 px-2.5 py-1 font-mono text-white/90 backdrop-blur-sm">
               {gateName}
@@ -320,9 +328,7 @@ export function GateQrScanner({
               {paused && pauseOutcome && (
                 <div
                   className={`flex flex-col items-center justify-center gap-1 rounded-md px-3 py-2 text-center shadow-sm motion-safe:animate-pulse motion-reduce:animate-none ${
-                    pauseOutcome.valid
-                      ? "bg-light-success text-white"
-                      : "bg-light-error text-white"
+                    pauseOutcome.valid ? "bg-light-success text-white" : "bg-light-error text-white"
                   }`}
                 >
                   {pauseOutcome.valid ? (

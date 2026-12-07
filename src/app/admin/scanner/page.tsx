@@ -168,9 +168,7 @@ export default function AdminScannerPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           token,
-          ...(isDemoModeFlag && demoMealOverride !== "REAL_TIME"
-            ? { demoMealOverride }
-            : {}),
+          ...(isDemoModeFlag && demoMealOverride !== "REAL_TIME" ? { demoMealOverride } : {}),
         }),
       });
 
@@ -194,7 +192,7 @@ export default function AdminScannerPage() {
       await refreshSummary();
       return result;
     },
-    [demoMealOverride, isDemoModeFlag, refreshSummary, soundEnabled],
+    [demoMealOverride, isDemoModeFlag, refreshSummary, soundEnabled]
   );
 
   const startCamera = useCallback(() => {
@@ -232,7 +230,7 @@ export default function AdminScannerPage() {
         setCameraNotice(reason);
       }
     },
-    [clearResumeTimer],
+    [clearResumeTimer]
   );
 
   const handleResumeScanner = useCallback(() => {
@@ -255,7 +253,7 @@ export default function AdminScannerPage() {
       setCameraPaused(false);
       setCameraActive(false);
     },
-    [clearResumeTimer],
+    [clearResumeTimer]
   );
 
   const handleCameraTokenDecoded = useCallback(
@@ -280,7 +278,7 @@ export default function AdminScannerPage() {
               setPauseOutcome(null);
               setCameraStatus((prev) => (prev === "paused" ? "scanning" : prev));
             },
-            isValid ? VALID_PAUSE_RESUME_MS : INVALID_PAUSE_RESUME_MS,
+            isValid ? VALID_PAUSE_RESUME_MS : INVALID_PAUSE_RESUME_MS
           );
         } catch {
           setPauseOutcome({
@@ -297,7 +295,7 @@ export default function AdminScannerPage() {
         }
       })();
     },
-    [clearResumeTimer, submitQrToken],
+    [clearResumeTimer, submitQrToken]
   );
 
   const handleManualAction = async (action: "LOOKUP" | "MANUAL_SERVE" | "LATE_OVERRIDE") => {
@@ -477,8 +475,7 @@ export default function AdminScannerPage() {
               className={`rounded-md border bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-gutter-md ${
                 lastResult?.verdict === "VALID"
                   ? "border-light-success"
-                  : lastResult?.verdict === "ALREADY_SERVED" ||
-                      lastResult?.verdict === "TOO_EARLY"
+                  : lastResult?.verdict === "ALREADY_SERVED" || lastResult?.verdict === "TOO_EARLY"
                     ? "border-light-warning"
                     : lastResult
                       ? "border-light-error"

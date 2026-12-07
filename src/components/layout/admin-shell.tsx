@@ -364,7 +364,8 @@ export function AdminShell({
                 {ADMIN_NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const active = pathname === item.href;
-                  const useHardNav = item.href === "/admin/scanner" || pathname === "/admin/scanner";
+                  const useHardNav =
+                    item.href === "/admin/scanner" || pathname === "/admin/scanner";
                   const navClasses = active
                     ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2.5 text-xs font-semibold text-light-on-primary-soft"
                     : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface-subtle hover:text-light-on-surface";

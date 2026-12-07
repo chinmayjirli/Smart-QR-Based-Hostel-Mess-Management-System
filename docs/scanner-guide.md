@@ -52,21 +52,21 @@ Operational guide for running and troubleshooting the `/admin/scanner` ("QR Scan
 
 ## 4. Troubleshooting Verdicts & Camera Errors
 
-| Status / Verdict | Meaning | Resolution |
-|---|---|---|
-| **Idle** | Camera stopped (hardware light off) | Press **Start Camera Scanner** when ready |
-| **Starting camera** | Requesting webcam media stream | Wait 1–2s or check OS permission prompt |
-| **Scanning** | Live optical QR scanning (~10 checks/sec) | Present student QR pass to viewfinder |
-| **Paused** | Holding decoded frame during verdict display | Wait 2.5s/4s or click **Scan next** |
-| **Camera blocked** | Permission denied, busy app, or insecure origin | Follow Chrome/Edge/Brave/Windows steps above, or close Zoom/Meet/Teams |
-| **No camera** | No video input hardware found | Connect USB/laptop camera or use **Paste QR token** / **Manual Lookup** |
-| **VALID** | Pass marked `SERVED` in DB atomically | Serve meal ("Valid, serve meal.") |
-| **ALREADY_SERVED** | Pass was already served (`QR` or `Manual`) | Do not serve a second meal; verify timestamp on card |
-| **EXPIRED_CODE** | Authentic pass token rotated past 30s + 5s grace | Reject screenshot; ask student to let `/qr` refresh live |
-| **TOO_EARLY / OUTSIDE_WINDOW** | Outside IST meal hours | Serve only during active Breakfast/Lunch/Dinner hours (or Late Override if authorized) |
-| **CANCELLED / REVOKED** | Meal cancelled by student or admin revoked pass | Do not serve meal |
-| **PLAN_EXPIRED / SUSPENDED** | Plan past active + grace days or account suspended | Direct student to renewal / admin desk |
-| **INVALID** | Unrecognized, corrupted, or tampered QR token | Reject without leaking pass details; try manual MESS ID lookup if needed |
+| Status / Verdict               | Meaning                                            | Resolution                                                                             |
+| ------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| **Idle**                       | Camera stopped (hardware light off)                | Press **Start Camera Scanner** when ready                                              |
+| **Starting camera**            | Requesting webcam media stream                     | Wait 1–2s or check OS permission prompt                                                |
+| **Scanning**                   | Live optical QR scanning (~10 checks/sec)          | Present student QR pass to viewfinder                                                  |
+| **Paused**                     | Holding decoded frame during verdict display       | Wait 2.5s/4s or click **Scan next**                                                    |
+| **Camera blocked**             | Permission denied, busy app, or insecure origin    | Follow Chrome/Edge/Brave/Windows steps above, or close Zoom/Meet/Teams                 |
+| **No camera**                  | No video input hardware found                      | Connect USB/laptop camera or use **Paste QR token** / **Manual Lookup**                |
+| **VALID**                      | Pass marked `SERVED` in DB atomically              | Serve meal ("Valid, serve meal.")                                                      |
+| **ALREADY_SERVED**             | Pass was already served (`QR` or `Manual`)         | Do not serve a second meal; verify timestamp on card                                   |
+| **EXPIRED_CODE**               | Authentic pass token rotated past 30s + 5s grace   | Reject screenshot; ask student to let `/qr` refresh live                               |
+| **TOO_EARLY / OUTSIDE_WINDOW** | Outside IST meal hours                             | Serve only during active Breakfast/Lunch/Dinner hours (or Late Override if authorized) |
+| **CANCELLED / REVOKED**        | Meal cancelled by student or admin revoked pass    | Do not serve meal                                                                      |
+| **PLAN_EXPIRED / SUSPENDED**   | Plan past active + grace days or account suspended | Direct student to renewal / admin desk                                                 |
+| **INVALID**                    | Unrecognized, corrupted, or tampered QR token      | Reject without leaking pass details; try manual MESS ID lookup if needed               |
 
 ---
 

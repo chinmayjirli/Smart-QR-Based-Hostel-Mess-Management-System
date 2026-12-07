@@ -73,9 +73,14 @@ describe("QR rotation verification & oracle resistance", () => {
 describe("duplicate scan debounce", () => {
   it("ignores the same normalized token within 3 seconds and allows after 3 seconds or for new tokens", () => {
     const t0 = 10_000;
-    expect(shouldIgnoreDuplicateScan("v1.a.1.0000000000000000", t0, " v1.a.1.0000000000000000 ", t0 + 1500)).toBe(
-      true
-    );
+    expect(
+      shouldIgnoreDuplicateScan(
+        "v1.a.1.0000000000000000",
+        t0,
+        " v1.a.1.0000000000000000 ",
+        t0 + 1500
+      )
+    ).toBe(true);
     expect(
       shouldIgnoreDuplicateScan(
         "v1.a.1.0000000000000000",
@@ -84,9 +89,9 @@ describe("duplicate scan debounce", () => {
         t0 + DUPLICATE_SCAN_WINDOW_MS
       )
     ).toBe(false);
-    expect(shouldIgnoreDuplicateScan("v1.a.1.0000000000000000", t0, "v1.b.1.0000000000000000", t0 + 200)).toBe(
-      false
-    );
+    expect(
+      shouldIgnoreDuplicateScan("v1.a.1.0000000000000000", t0, "v1.b.1.0000000000000000", t0 + 200)
+    ).toBe(false);
   });
 });
 
@@ -127,16 +132,16 @@ describe("security headers & CSP", () => {
 
     const globalRule = rules[0]!;
     expect(globalRule.source).toBe("/(.*)");
-    expect(
-      globalRule.headers.find((h) => h.key === "Permissions-Policy")?.value
-    ).toBe(DEFAULT_PERMISSIONS_POLICY);
+    expect(globalRule.headers.find((h) => h.key === "Permissions-Policy")?.value).toBe(
+      DEFAULT_PERMISSIONS_POLICY
+    );
     expect(DEFAULT_PERMISSIONS_POLICY).toContain("camera=()");
 
     const scannerRule = rules[1]!;
     expect(scannerRule.source).toBe(SCANNER_ROUTE);
-    expect(
-      scannerRule.headers.find((h) => h.key === "Permissions-Policy")?.value
-    ).toBe(SCANNER_PERMISSIONS_POLICY);
+    expect(scannerRule.headers.find((h) => h.key === "Permissions-Policy")?.value).toBe(
+      SCANNER_PERMISSIONS_POLICY
+    );
     expect(SCANNER_PERMISSIONS_POLICY).toContain("camera=(self)");
   });
 

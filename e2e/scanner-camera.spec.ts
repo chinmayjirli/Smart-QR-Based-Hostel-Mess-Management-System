@@ -242,7 +242,9 @@ test("live webcam QR scanner decodes fake camera stream under strict self-hosted
       await page.getByRole("button", { name: /Start Camera Scanner/i }).click();
 
       // Fake camera should decode the live v1 token, mark SERVED, and show VALID + student name
-      await expect(page.getByText("VALID", { exact: true }).first()).toBeVisible({ timeout: 20000 });
+      await expect(page.getByText("VALID", { exact: true }).first()).toBeVisible({
+        timeout: 20000,
+      });
       await expect(page.getByText(/Cam E2E Student/i).first()).toBeVisible({ timeout: 10000 });
 
       // Stop camera cleanly
@@ -258,7 +260,9 @@ test("live webcam QR scanner decodes fake camera stream under strict self-hosted
         mimeType: "image/png",
         buffer: stalePng,
       });
-      await expect(page.getByText("INVALID", { exact: true }).first()).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("INVALID", { exact: true }).first()).toBeVisible({
+        timeout: 10000,
+      });
 
       // Upload already-served live screenshot too -> ALREADY_SERVED
       await page.getByLabel(/Scan QR from uploaded image/i).setInputFiles({

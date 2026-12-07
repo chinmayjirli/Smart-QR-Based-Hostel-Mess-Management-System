@@ -1,10 +1,8 @@
 export const SCANNER_ROUTE = "/admin/scanner";
 
-export const DEFAULT_PERMISSIONS_POLICY =
-  "camera=(), microphone=(), geolocation=()";
+export const DEFAULT_PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=()";
 
-export const SCANNER_PERMISSIONS_POLICY =
-  "camera=(self), microphone=(), geolocation=()";
+export const SCANNER_PERMISSIONS_POLICY = "camera=(self), microphone=(), geolocation=()";
 
 export function buildCspHeader(isProd: boolean): string {
   const scriptSrc = isProd
@@ -45,17 +43,11 @@ export function buildSecurityHeadersConfig(isProd: boolean) {
   return [
     {
       source: "/(.*)",
-      headers: [
-        ...sharedHeaders,
-        { key: "Permissions-Policy", value: DEFAULT_PERMISSIONS_POLICY },
-      ],
+      headers: [...sharedHeaders, { key: "Permissions-Policy", value: DEFAULT_PERMISSIONS_POLICY }],
     },
     {
       source: SCANNER_ROUTE,
-      headers: [
-        ...sharedHeaders,
-        { key: "Permissions-Policy", value: SCANNER_PERMISSIONS_POLICY },
-      ],
+      headers: [...sharedHeaders, { key: "Permissions-Policy", value: SCANNER_PERMISSIONS_POLICY }],
     },
   ];
 }

@@ -9,10 +9,7 @@ import {
   type IScannerError,
   type IScannerHandle,
 } from "@yudiel/react-qr-scanner";
-import {
-  SCANNER_RETRY_DELAY_MS,
-  normalizeScannedToken,
-} from "@/lib/scanner/camera-errors";
+import { SCANNER_RETRY_DELAY_MS, normalizeScannedToken } from "@/lib/scanner/camera-errors";
 
 const locateSelfHostedWasm = (path: string, prefix: string): string => {
   if (path.endsWith(".wasm")) {
@@ -169,14 +166,14 @@ export function YudielScannerView({
       if (!raw) return;
       onDecoded(raw);
     },
-    [paused, onDecoded],
+    [paused, onDecoded]
   );
 
   const handleError = useCallback(
     (error: IScannerError) => {
       onError(error);
     },
-    [onError],
+    [onError]
   );
 
   return (

@@ -1,10 +1,4 @@
-import {
-  MealType,
-  PaymentMode,
-  PlanType,
-  QrPassStatus,
-  Role,
-} from "@prisma/client";
+import { MealType, PaymentMode, PlanType, QrPassStatus, Role } from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { TooManyRequestsError } from "@/lib/errors";
@@ -121,8 +115,18 @@ describe("QR Scanner Real-PostgreSQL Integration", () => {
 
     // Concurrent scan attempt: strictly 1 VALID and 1 ALREADY_SERVED
     const [scanA, scanB] = await Promise.all([
-      scanQrPass({ adminUserId: admin.id, token: tok.token, ipAddress: "127.0.0.1", now: lunchNow }),
-      scanQrPass({ adminUserId: admin.id, token: tok.token, ipAddress: "127.0.0.1", now: lunchNow }),
+      scanQrPass({
+        adminUserId: admin.id,
+        token: tok.token,
+        ipAddress: "127.0.0.1",
+        now: lunchNow,
+      }),
+      scanQrPass({
+        adminUserId: admin.id,
+        token: tok.token,
+        ipAddress: "127.0.0.1",
+        now: lunchNow,
+      }),
     ]);
 
     const verdicts = [scanA.verdict, scanB.verdict].sort();
@@ -303,7 +307,9 @@ describe("QR Scanner Real-PostgreSQL Integration", () => {
       });
       expect(resetRes.resetPassesCount).toBe(1);
 
-      const passAfterReset = await prisma.qrPass.findUniqueOrThrow({ where: { id: issued.pass.id } });
+      const passAfterReset = await prisma.qrPass.findUniqueOrThrow({
+        where: { id: issued.pass.id },
+      });
       expect(passAfterReset.status).toBe(QrPassStatus.ISSUED);
 
       const summaryAfterReset = await getScannerSummary(new Date(earlyNow.getTime() + 300));

@@ -77,7 +77,13 @@ export const renewSubscriptionSchema = z.object({
 });
 
 export const scanQrSchema = z.object({
-  token: z.string().trim().min(5).max(200),
+  token: z
+    .string()
+    .trim()
+    .min(5, "Invalid QR code format.")
+    .max(2048, "QR token exceeds 2048 characters.")
+    .refine((value) => value.startsWith("v1."), "Unsupported QR format (expected v1 pass token)."),
+  demoMealOverride: z.enum(["REAL_TIME", "BREAKFAST", "LUNCH", "DINNER"]).optional(),
 });
 
 export const manualScannerSchema = z.object({

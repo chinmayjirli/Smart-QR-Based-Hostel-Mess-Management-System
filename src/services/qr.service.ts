@@ -9,18 +9,27 @@ import {
   SubscriptionStatus,
 } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
+import { isDemoMode } from "@/lib/env";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import {
+  QR_STEP_MS,
   generateRotatingQrToken,
   parseRotatingQrToken,
   verifyRotatingQrToken,
 } from "@/lib/qr/totp";
-import { generateOpaqueToken } from "@/lib/security/crypto";
+import { generateOpaqueToken, sha256Hex } from "@/lib/security/crypto";
 import { createSignedPhotoUrl } from "@/lib/storage/photo";
 import { type Clock, resolveNow } from "@/lib/time/clock";
-import { formatIstDateTime, toIstDateString } from "@/lib/time/ist";
+import {
+  addIstDays,
+  formatIstDateTime,
+  getMealWindowUtc,
+  istDateTimeToUtcDate,
+  toIstDateString,
+} from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
+  type PlanLifecycleState,
   canBypassCutoffForDemo,
   computePlanLifecycleState,
   getMealScheduleForDate,
@@ -30,6 +39,7 @@ import {
 export type ScanVerdict =
   | "VALID"
   | "ALREADY_SERVED"
+  | "EXPIRED_CODE"
   | "TOO_EARLY"
   | "OUTSIDE_WINDOW"
   | "CANCELLED"
@@ -38,10 +48,17 @@ export type ScanVerdict =
   | "SUSPENDED"
   | "INVALID";
 
+export type DemoMealOverride = "REAL_TIME" | MealType;
+
 export interface ScanResult {
   verdict: ScanVerdict;
   message: string;
   isGuest?: boolean;
+  serveMethod?: ServeMethod;
+  gateName?: string;
+  servedByName?: string;
+  planState?: PlanLifecycleState;
+  demoMealOverrideUsed?: MealType;
   student?: {
     profileId: string;
     name: string;
@@ -52,6 +69,69 @@ export interface ScanResult {
   mealDate?: string;
   mealType?: MealType;
   servedAtIst?: string;
+}
+
+export interface RecentGateScanRow {
+  id: string;
+  verdictCode: string;
+  studentName: string | null;
+  messId: string | null;
+  mealDate: string | null;
+  mealType: MealType | null;
+  serveMethod: ServeMethod | null;
+  gateName: string;
+  scannedAtIst: string;
+  createdAtIso: string;
+}
+
+export interface ScannerSummaryResult {
+  gateName: string;
+  autoRotateSec: number;
+  isDemoMode: boolean;
+  todayIst: string;
+  verifiedCount: number;
+  rejectedCount: number;
+  passRate: number | null;
+  recentScans: RecentGateScanRow[];
+}
+
+function getEffectiveScheduleFromSetting(
+  setting: {
+    breakfastStartMin: number;
+    breakfastEndMin: number;
+    lunchStartMin: number;
+    lunchEndMin: number;
+    dinnerStartMin: number;
+    dinnerEndMin: number;
+    gateName?: string | null;
+  } | null,
+  mealDate: string,
+  mealType: MealType
+) {
+  const s = setting ?? {
+    breakfastStartMin: 450,
+    breakfastEndMin: 630,
+    lunchStartMin: 750,
+    lunchEndMin: 900,
+    dinnerStartMin: 1200,
+    dinnerEndMin: 1290,
+    gateName: "Dining Gate A",
+  };
+  let startMin = s.breakfastStartMin;
+  let endMin = s.breakfastEndMin;
+  if (mealType === MealType.LUNCH) {
+    startMin = s.lunchStartMin;
+    endMin = s.lunchEndMin;
+  } else if (mealType === MealType.DINNER) {
+    startMin = s.dinnerStartMin;
+    endMin = s.dinnerEndMin;
+  }
+  const window = getMealWindowUtc(mealDate, startMin, endMin);
+  return {
+    windowStartUtc: window.start,
+    windowEndUtc: window.end,
+    gateName: s.gateName || "Dining Gate A",
+  };
 }
 
 /**
@@ -220,208 +300,500 @@ export async function scanQrPass(input: {
   adminUserId: string;
   token: string;
   ipAddress: string;
+  demoMealOverride?: DemoMealOverride;
   now?: Date;
   clock?: Clock;
 }): Promise<ScanResult> {
   const now = resolveNow(input.clock, input.now);
-  const parsed = parseRotatingQrToken(input.token);
-  if (!parsed) {
-    return { verdict: "INVALID", message: "Invalid QR code format." };
-  }
+  const normalizedToken = input.token.trim();
+  const tokenHash = sha256Hex(normalizedToken);
+  const todayIst = toIstDateString(now);
 
-  // Check student QR pass first
-  const pass = await prisma.qrPass.findUnique({
-    where: { code: parsed.passCode },
-    include: {
-      student: {
-        include: {
-          user: { select: { name: true } },
-          subscriptions: { where: { status: SubscriptionStatus.ACTIVE } },
-        },
-      },
-    },
-  });
+  const activeDemoMealOverride: MealType | undefined =
+    isDemoMode() && input.demoMealOverride && input.demoMealOverride !== "REAL_TIME"
+      ? input.demoMealOverride
+      : undefined;
 
-  if (!pass) {
-    // Check pre-booked guest QR passes
-    const guest = await prisma.guest.findFirst({
-      where: {
-        isWalkIn: false,
-        qrCodes: { has: parsed.passCode },
-      },
-      include: {
-        hostStudent: { include: { user: { select: { name: true } } } },
-      },
-    });
-    if (guest && guest.qrSecret) {
-      return scanGuestPass(
-        guest,
-        parsed.passCode,
-        input.token,
-        input.adminUserId,
-        input.ipAddress,
-        now
-      );
-    }
-    return { verdict: "INVALID", message: "QR pass not recognized." };
-  }
-
-  const photoThumbUrl = await createSignedPhotoUrl(pass.student.photoThumbPath, 300);
-  const studentInfo = {
-    profileId: pass.student.id,
-    name: pass.student.user.name,
-    messId: pass.student.messId,
-    roomNumber: pass.student.roomNumber,
-    photoThumbUrl,
+  type TxOutcome = {
+    result: Omit<ScanResult, "student"> & {
+      studentBase?: {
+        profileId: string;
+        name: string;
+        messId: string | null;
+        roomNumber: string;
+        photoThumbPath: string;
+      };
+    };
   };
 
-  if (pass.student.approvalStatus === ApprovalStatus.SUSPENDED) {
-    return {
-      verdict: "SUSPENDED",
-      message: "Student account is suspended.",
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-    };
-  }
+  const txOutcome: TxOutcome = await prisma.$transaction(async (tx) => {
+    const activeSetting = await tx.mealSetting.findFirst({
+      where: { effectiveFrom: { lte: todayIst } },
+      orderBy: { effectiveFrom: "desc" },
+    });
+    const defaultGateName = activeSetting?.gateName ?? "Dining Gate A";
 
-  const sub = selectEffectiveSubscription(pass.student.subscriptions, pass.mealDate);
-  const lifecycle = computePlanLifecycleState(sub, pass.mealDate);
-  if (pass.student.approvalStatus !== ApprovalStatus.APPROVED || !lifecycle.canViewAndEat) {
-    return {
-      verdict: "PLAN_EXPIRED",
-      message: "Student mess plan is expired.",
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
+    const logEvent = async (params: {
+      verdictCode: ScanVerdict;
+      passId?: string | null;
+      studentId?: string | null;
+      mealDate?: string | null;
+      mealType?: MealType | null;
+      serveMethod?: ServeMethod | null;
+      gateName?: string;
+    }) => {
+      await tx.scanEvent.create({
+        data: {
+          adminId: input.adminUserId,
+          gateName: params.gateName ?? defaultGateName,
+          verdictCode: params.verdictCode,
+          passId: params.passId ?? null,
+          studentId: params.studentId ?? null,
+          mealDate: params.mealDate ?? null,
+          mealType: params.mealType ?? null,
+          serveMethod: params.serveMethod ?? null,
+          tokenHash,
+          createdAt: now,
+        },
+      });
     };
-  }
 
-  const [cancellation, menuItem, schedule] = await Promise.all([
-    prisma.cancellation.findUnique({
-      where: {
-        studentId_mealDate_mealType: {
+    const parsed = parseRotatingQrToken(normalizedToken);
+    if (!parsed) {
+      await logEvent({ verdictCode: "INVALID" });
+      return {
+        result: {
+          verdict: "INVALID",
+          gateName: defaultGateName,
+          message: "Invalid QR code format.",
+        },
+      };
+    }
+
+    const pass = await tx.qrPass.findUnique({
+      where: { code: parsed.passCode },
+      include: {
+        student: {
+          include: {
+            user: { select: { name: true } },
+            subscriptions: { where: { status: SubscriptionStatus.ACTIVE } },
+          },
+        },
+      },
+    });
+
+    if (!pass) {
+      const guest = await tx.guest.findFirst({
+        where: {
+          isWalkIn: false,
+          qrCodes: { has: parsed.passCode },
+        },
+        include: {
+          hostStudent: { include: { user: { select: { name: true } } } },
+        },
+      });
+
+      if (guest && guest.qrSecret) {
+        const guestResult = await scanGuestPassInTx(
+          tx,
+          guest,
+          parsed.passCode,
+          normalizedToken,
+          input.adminUserId,
+          input.ipAddress,
+          defaultGateName,
+          activeSetting,
+          activeDemoMealOverride,
+          now
+        );
+        await logEvent({
+          verdictCode: guestResult.verdict,
+          studentId: guest.hostStudent?.id ?? null,
+          mealDate: guest.mealDate,
+          mealType: guest.mealType,
+          serveMethod: guestResult.verdict === "VALID" ? ServeMethod.SCAN : null,
+          gateName: guestResult.gateName ?? defaultGateName,
+        });
+        return { result: guestResult };
+      }
+
+      // Do not leak whether token almost matched
+      await logEvent({ verdictCode: "INVALID" });
+      return {
+        result: {
+          verdict: "INVALID",
+          gateName: defaultGateName,
+          message: "Invalid QR code.",
+        },
+      };
+    }
+
+    const passSetting =
+      (await tx.mealSetting.findFirst({
+        where: { effectiveFrom: { lte: pass.mealDate } },
+        orderBy: { effectiveFrom: "desc" },
+      })) ?? activeSetting;
+    const schedule = getEffectiveScheduleFromSetting(passSetting, pass.mealDate, pass.mealType);
+    const gateName = schedule.gateName;
+
+    // Verify cryptographic signature first (constant-time) before checking rotation window
+    const rotationCheck = await verifyRotatingQrToken(
+      normalizedToken,
+      pass.code,
+      pass.secret,
+      now.getTime()
+    );
+    if (!rotationCheck.valid) {
+      if (rotationCheck.reason === "EXPIRED_ROTATION") {
+        const subForExpired = selectEffectiveSubscription(
+          pass.student.subscriptions,
+          pass.mealDate
+        );
+        const lifecycleForExpired = computePlanLifecycleState(subForExpired, pass.mealDate);
+        await logEvent({
+          verdictCode: "EXPIRED_CODE",
+          passId: pass.id,
           studentId: pass.studentId,
           mealDate: pass.mealDate,
           mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict: "EXPIRED_CODE",
+            gateName,
+            planState: lifecycleForExpired.state,
+            message:
+              "Expired QR code (possible screenshot). Ask student to show the live rotating QR.",
+            studentBase: {
+              profileId: pass.student.id,
+              name: pass.student.user.name,
+              messId: pass.student.messId,
+              roomNumber: pass.student.roomNumber,
+              photoThumbPath: pass.student.photoThumbPath,
+            },
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+        };
+      }
+
+      // BAD_MAC or BAD_FORMAT: return opaque INVALID with zero student/pass leakage
+      await logEvent({ verdictCode: "INVALID", gateName });
+      return {
+        result: {
+          verdict: "INVALID",
+          gateName,
+          message: "Invalid QR code.",
         },
+      };
+    }
+
+    const sub = selectEffectiveSubscription(pass.student.subscriptions, pass.mealDate);
+    const lifecycle = computePlanLifecycleState(sub, pass.mealDate);
+    const studentBase = {
+      profileId: pass.student.id,
+      name: pass.student.user.name,
+      messId: pass.student.messId,
+      roomNumber: pass.student.roomNumber,
+      photoThumbPath: pass.student.photoThumbPath,
+    };
+
+    if (pass.student.approvalStatus === ApprovalStatus.SUSPENDED) {
+      await logEvent({
+        verdictCode: "SUSPENDED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "SUSPENDED",
+          gateName,
+          planState: lifecycle.state,
+          message: "Student account is suspended.",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+        },
+      };
+    }
+
+    if (pass.student.approvalStatus !== ApprovalStatus.APPROVED || !lifecycle.canViewAndEat) {
+      await logEvent({
+        verdictCode: "PLAN_EXPIRED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "PLAN_EXPIRED",
+          gateName,
+          planState: lifecycle.state,
+          message: "Student mess plan is expired.",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+        },
+      };
+    }
+
+    const [cancellation, menuItem] = await Promise.all([
+      tx.cancellation.findUnique({
+        where: {
+          studentId_mealDate_mealType: {
+            studentId: pass.studentId,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+        },
+      }),
+      tx.menuItem.findUnique({
+        where: { mealDate_mealType: { mealDate: pass.mealDate, mealType: pass.mealType } },
+      }),
+    ]);
+
+    if (cancellation?.status === CancellationStatus.CANCELLED || menuItem?.isMealClosed) {
+      await logEvent({
+        verdictCode: "CANCELLED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "CANCELLED",
+          gateName,
+          planState: lifecycle.state,
+          message: "Cancelled — do not serve.",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+        },
+      };
+    }
+
+    if (pass.status === QrPassStatus.REVOKED) {
+      await logEvent({
+        verdictCode: "REVOKED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "REVOKED",
+          gateName,
+          planState: lifecycle.state,
+          message: "This QR pass was revoked.",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+        },
+      };
+    }
+
+    if (pass.status === QrPassStatus.SERVED && pass.servedAt) {
+      const servedByAdmin = pass.servedById
+        ? await tx.user.findUnique({
+            where: { id: pass.servedById },
+            select: { name: true },
+          })
+        : null;
+      const servedAtIst = formatIstDateTime(pass.servedAt);
+      const how = pass.serveMethod === ServeMethod.MANUAL ? "manually" : "via QR scan";
+      await logEvent({
+        verdictCode: "ALREADY_SERVED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        serveMethod: pass.serveMethod ?? undefined,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "ALREADY_SERVED",
+          gateName,
+          planState: lifecycle.state,
+          serveMethod: pass.serveMethod ?? undefined,
+          servedByName: servedByAdmin?.name ?? undefined,
+          message: `Already served ${how} at ${servedAtIst}.`,
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          servedAtIst,
+        },
+      };
+    }
+
+    if (activeDemoMealOverride) {
+      if (pass.mealType !== activeDemoMealOverride) {
+        await logEvent({
+          verdictCode: "OUTSIDE_WINDOW",
+          passId: pass.id,
+          studentId: pass.studentId,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict: "OUTSIDE_WINDOW",
+            gateName,
+            planState: lifecycle.state,
+            demoMealOverrideUsed: activeDemoMealOverride,
+            message: `Demo meal time is set to ${activeDemoMealOverride}; this pass is for ${pass.mealType}.`,
+            studentBase,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+        };
+      }
+    } else {
+      if (now.getTime() < schedule.windowStartUtc.getTime()) {
+        await logEvent({
+          verdictCode: "TOO_EARLY",
+          passId: pass.id,
+          studentId: pass.studentId,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict: "TOO_EARLY",
+            gateName,
+            planState: lifecycle.state,
+            message: `Too early. Meal starts at ${formatIstDateTime(schedule.windowStartUtc)}.`,
+            studentBase,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+        };
+      }
+
+      if (now.getTime() > schedule.windowEndUtc.getTime()) {
+        await logEvent({
+          verdictCode: "OUTSIDE_WINDOW",
+          passId: pass.id,
+          studentId: pass.studentId,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict: "OUTSIDE_WINDOW",
+            gateName,
+            planState: lifecycle.state,
+            message: `Outside meal window (ended at ${formatIstDateTime(schedule.windowEndUtc)}).`,
+            studentBase,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+        };
+      }
+    }
+
+    // Atomic one-time serve update
+    const updated = await tx.qrPass.updateMany({
+      where: {
+        id: pass.id,
+        status: QrPassStatus.ISSUED,
       },
-    }),
-    prisma.menuItem.findUnique({
-      where: { mealDate_mealType: { mealDate: pass.mealDate, mealType: pass.mealType } },
-    }),
-    getMealScheduleForDate(pass.mealDate, pass.mealType),
-  ]);
+      data: {
+        status: QrPassStatus.SERVED,
+        serveMethod: ServeMethod.SCAN,
+        servedAt: now,
+        servedById: input.adminUserId,
+      },
+    });
 
-  if (cancellation?.status === CancellationStatus.CANCELLED || menuItem?.isMealClosed) {
-    return {
-      verdict: "CANCELLED",
-      message: "Cancelled — do not serve.",
-      student: studentInfo,
+    if (updated.count === 0) {
+      const latest = await tx.qrPass.findUnique({ where: { id: pass.id } });
+      await logEvent({
+        verdictCode: "ALREADY_SERVED",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        serveMethod: latest?.serveMethod ?? undefined,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "ALREADY_SERVED",
+          gateName,
+          planState: lifecycle.state,
+          serveMethod: latest?.serveMethod ?? undefined,
+          message: latest?.servedAt
+            ? `Already served at ${formatIstDateTime(latest.servedAt)}.`
+            : "Already served.",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          servedAtIst: latest?.servedAt ? formatIstDateTime(latest.servedAt) : undefined,
+        },
+      };
+    }
+
+    const servedAtIst = formatIstDateTime(now);
+    await logEvent({
+      verdictCode: "VALID",
+      passId: pass.id,
+      studentId: pass.studentId,
       mealDate: pass.mealDate,
       mealType: pass.mealType,
-    };
-  }
-
-  if (pass.status === QrPassStatus.REVOKED) {
-    return {
-      verdict: "REVOKED",
-      message: "This QR pass was revoked.",
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-    };
-  }
-
-  if (pass.status === QrPassStatus.SERVED && pass.servedAt) {
-    return {
-      verdict: "ALREADY_SERVED",
-      message: `Already served at ${formatIstDateTime(pass.servedAt)}.`,
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-      servedAtIst: formatIstDateTime(pass.servedAt),
-    };
-  }
-
-  const rotationCheck = await verifyRotatingQrToken(
-    input.token,
-    pass.code,
-    pass.secret,
-    now.getTime()
-  );
-  if (!rotationCheck.valid) {
-    return {
-      verdict: "INVALID",
-      message:
-        rotationCheck.reason === "EXPIRED_ROTATION"
-          ? "Expired QR code (possible screenshot). Ask student to show live rotating QR."
-          : "Invalid QR signature.",
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-    };
-  }
-
-  if (now.getTime() < schedule.windowStartUtc.getTime()) {
-    return {
-      verdict: "TOO_EARLY",
-      message: `Too early. Meal starts at ${formatIstDateTime(schedule.windowStartUtc)}.`,
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-    };
-  }
-
-  if (now.getTime() > schedule.windowEndUtc.getTime()) {
-    return {
-      verdict: "OUTSIDE_WINDOW",
-      message: `Outside meal window (ended at ${formatIstDateTime(schedule.windowEndUtc)}).`,
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-    };
-  }
-
-  // Atomic one-time serve update
-  const updated = await prisma.qrPass.updateMany({
-    where: {
-      id: pass.id,
-      status: QrPassStatus.ISSUED,
-    },
-    data: {
-      status: QrPassStatus.SERVED,
       serveMethod: ServeMethod.SCAN,
-      servedAt: now,
-      servedById: input.adminUserId,
-    },
+      gateName,
+    });
+
+    return {
+      result: {
+        verdict: "VALID",
+        gateName,
+        planState: lifecycle.state,
+        serveMethod: ServeMethod.SCAN,
+        demoMealOverrideUsed: activeDemoMealOverride,
+        message: "Valid, serve meal.",
+        studentBase,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        servedAtIst,
+      },
+    };
   });
 
-  if (updated.count === 0) {
-    const latest = await prisma.qrPass.findUnique({ where: { id: pass.id } });
-    return {
-      verdict: "ALREADY_SERVED",
-      message: latest?.servedAt
-        ? `Already served at ${formatIstDateTime(latest.servedAt)}.`
-        : "Already served.",
-      student: studentInfo,
-      mealDate: pass.mealDate,
-      mealType: pass.mealType,
-      servedAtIst: latest?.servedAt ? formatIstDateTime(latest.servedAt) : undefined,
-    };
+  const { studentBase, ...rest } = txOutcome.result;
+  if (!studentBase) {
+    return rest;
   }
 
+  const photoThumbUrl = await createSignedPhotoUrl(studentBase.photoThumbPath, 300);
   return {
-    verdict: "VALID",
-    message: "Valid pass — meal served!",
-    student: studentInfo,
-    mealDate: pass.mealDate,
-    mealType: pass.mealType,
-    servedAtIst: formatIstDateTime(now),
+    ...rest,
+    student: {
+      profileId: studentBase.profileId,
+      name: studentBase.name,
+      messId: studentBase.messId,
+      roomNumber: studentBase.roomNumber,
+      photoThumbUrl,
+    },
   };
 }
 
-async function scanGuestPass(
+async function scanGuestPassInTx(
+  tx: Prisma.TransactionClient,
   guest: {
     id: string;
     mealDate: string;
@@ -442,6 +814,17 @@ async function scanGuestPass(
   token: string,
   adminUserId: string,
   ipAddress: string,
+  defaultGateName: string,
+  activeSetting: {
+    breakfastStartMin: number;
+    breakfastEndMin: number;
+    lunchStartMin: number;
+    lunchEndMin: number;
+    dinnerStartMin: number;
+    dinnerEndMin: number;
+    gateName?: string | null;
+  } | null,
+  activeDemoMealOverride: MealType | undefined,
   now: Date
 ): Promise<ScanResult> {
   const rotationCheck = await verifyRotatingQrToken(
@@ -451,63 +834,89 @@ async function scanGuestPass(
     now.getTime()
   );
   if (!rotationCheck.valid) {
+    if (rotationCheck.reason === "EXPIRED_ROTATION") {
+      return {
+        verdict: "EXPIRED_CODE",
+        isGuest: true,
+        gateName: defaultGateName,
+        mealDate: guest.mealDate,
+        mealType: guest.mealType,
+        message: "Expired guest QR code — ask guest or host to show the latest live QR.",
+      };
+    }
     return {
       verdict: "INVALID",
       isGuest: true,
-      message: "Expired or invalid guest QR code.",
+      gateName: defaultGateName,
+      message: "Invalid guest QR code.",
     };
   }
 
-  const schedule = await getMealScheduleForDate(guest.mealDate, guest.mealType);
-  if (now.getTime() < schedule.windowStartUtc.getTime()) {
-    return { verdict: "TOO_EARLY", isGuest: true, message: "Too early for guest meal window." };
-  }
-  if (now.getTime() > schedule.windowEndUtc.getTime()) {
-    return { verdict: "OUTSIDE_WINDOW", isGuest: true, message: "Guest meal window ended." };
-  }
-
-  // Mark individual guest QR code consumed by moving it out or checking servedCount atomically
-  // Store served guest codes in audit / update servedCount atomically when < guestCount
-  const result = await prisma.$transaction(async (tx) => {
-    const fresh = await tx.guest.findUnique({ where: { id: guest.id } });
-    if (!fresh) return { ok: false as const, reason: "NOT_FOUND" };
-    if (!fresh.qrCodes.includes(passCode)) {
-      return { ok: false as const, reason: "ALREADY_SERVED" };
+  const schedule = getEffectiveScheduleFromSetting(activeSetting, guest.mealDate, guest.mealType);
+  if (activeDemoMealOverride) {
+    if (guest.mealType !== activeDemoMealOverride) {
+      return {
+        verdict: "OUTSIDE_WINDOW",
+        isGuest: true,
+        gateName: schedule.gateName,
+        message: `Demo meal time is set to ${activeDemoMealOverride}; guest pass is for ${guest.mealType}.`,
+      };
     }
-    const remainingCodes = fresh.qrCodes.filter((c) => c !== passCode);
-    await tx.guest.update({
-      where: { id: fresh.id },
-      data: {
-        qrCodes: remainingCodes,
-        servedCount: { increment: 1 },
-      },
-    });
-    await auditLogRepository.insert(
-      {
-        actorId: adminUserId,
-        actorRole: Role.ADMIN,
-        action: "GUEST_QR_SERVED",
-        targetType: "Guest",
-        targetId: fresh.id,
-        afterJson: { passCode, mealDate: fresh.mealDate, mealType: fresh.mealType },
-        ipAddress,
-      },
-      tx
-    );
-    return { ok: true as const };
-  });
+  } else {
+    if (now.getTime() < schedule.windowStartUtc.getTime()) {
+      return {
+        verdict: "TOO_EARLY",
+        isGuest: true,
+        gateName: schedule.gateName,
+        message: "Too early for guest meal window.",
+      };
+    }
+    if (now.getTime() > schedule.windowEndUtc.getTime()) {
+      return {
+        verdict: "OUTSIDE_WINDOW",
+        isGuest: true,
+        gateName: schedule.gateName,
+        message: "Guest meal window ended.",
+      };
+    }
+  }
 
-  if (!result.ok) {
+  const fresh = await tx.guest.findUnique({ where: { id: guest.id } });
+  if (!fresh || !fresh.qrCodes.includes(passCode)) {
     return {
       verdict: "ALREADY_SERVED",
       isGuest: true,
+      gateName: schedule.gateName,
       message: "Guest QR pass already served.",
     };
   }
 
+  const remainingCodes = fresh.qrCodes.filter((c) => c !== passCode);
+  await tx.guest.update({
+    where: { id: fresh.id },
+    data: {
+      qrCodes: remainingCodes,
+      servedCount: { increment: 1 },
+    },
+  });
+  await auditLogRepository.insert(
+    {
+      actorId: adminUserId,
+      actorRole: Role.ADMIN,
+      action: "GUEST_QR_SERVED",
+      targetType: "Guest",
+      targetId: fresh.id,
+      afterJson: { passCode, mealDate: fresh.mealDate, mealType: fresh.mealType },
+      ipAddress,
+    },
+    tx
+  );
+
   return {
     verdict: "VALID",
     isGuest: true,
+    gateName: schedule.gateName,
+    serveMethod: ServeMethod.SCAN,
     message: `Valid guest pass (${guest.hostStudent?.user.name ?? "Host"}) — served!`,
     mealDate: guest.mealDate,
     mealType: guest.mealType,
@@ -549,6 +958,13 @@ export async function manualLookupAndServeByMessId(input: {
     roomNumber: profile.roomNumber,
     photoThumbUrl,
   };
+  const sub = selectEffectiveSubscription(profile.subscriptions, input.mealDate);
+  const lifecycle = computePlanLifecycleState(sub, input.mealDate);
+  const activeSetting = await prisma.mealSetting.findFirst({
+    where: { effectiveFrom: { lte: input.mealDate } },
+    orderBy: { effectiveFrom: "desc" },
+  });
+  const gateName = activeSetting?.gateName ?? "Dining Gate A";
 
   if (input.action === "LOOKUP") {
     await auditLogRepository.insert({
@@ -563,14 +979,22 @@ export async function manualLookupAndServeByMessId(input: {
   }
 
   if (profile.approvalStatus === ApprovalStatus.SUSPENDED) {
-    return { verdict: "SUSPENDED", message: "Student is suspended.", student: studentInfo };
+    return {
+      verdict: "SUSPENDED",
+      gateName,
+      planState: lifecycle.state,
+      message: "Student is suspended.",
+      student: studentInfo,
+    };
   }
-  const sub = selectEffectiveSubscription(profile.subscriptions, input.mealDate);
-  if (
-    profile.approvalStatus !== ApprovalStatus.APPROVED ||
-    !computePlanLifecycleState(sub, input.mealDate).canViewAndEat
-  ) {
-    return { verdict: "PLAN_EXPIRED", message: "Student plan expired.", student: studentInfo };
+  if (profile.approvalStatus !== ApprovalStatus.APPROVED || !lifecycle.canViewAndEat) {
+    return {
+      verdict: "PLAN_EXPIRED",
+      gateName,
+      planState: lifecycle.state,
+      message: "Student plan expired.",
+      student: studentInfo,
+    };
   }
 
   const [cancellation, menuItem, schedule, existingPass] = await Promise.all([
@@ -599,18 +1023,43 @@ export async function manualLookupAndServeByMessId(input: {
   ]);
 
   if (cancellation?.status === CancellationStatus.CANCELLED || menuItem?.isMealClosed) {
-    return { verdict: "CANCELLED", message: "Cancelled — do not serve.", student: studentInfo };
+    return {
+      verdict: "CANCELLED",
+      gateName,
+      planState: lifecycle.state,
+      message: "Cancelled — do not serve.",
+      student: studentInfo,
+    };
   }
 
   if (existingPass?.status === QrPassStatus.REVOKED) {
-    return { verdict: "REVOKED", message: "This QR pass was revoked.", student: studentInfo };
+    return {
+      verdict: "REVOKED",
+      gateName,
+      planState: lifecycle.state,
+      message: "This QR pass was revoked.",
+      student: studentInfo,
+    };
   }
 
   if (existingPass?.status === QrPassStatus.SERVED && existingPass.servedAt) {
+    const servedByAdmin = existingPass.servedById
+      ? await prisma.user.findUnique({
+          where: { id: existingPass.servedById },
+          select: { name: true },
+        })
+      : null;
+    const how = existingPass.serveMethod === ServeMethod.MANUAL ? "manually" : "via QR scan";
     return {
       verdict: "ALREADY_SERVED",
-      message: `Already served at ${formatIstDateTime(existingPass.servedAt)}.`,
+      gateName,
+      planState: lifecycle.state,
+      serveMethod: existingPass.serveMethod ?? undefined,
+      servedByName: servedByAdmin?.name ?? undefined,
+      message: `Already served ${how} at ${formatIstDateTime(existingPass.servedAt)}.`,
       student: studentInfo,
+      mealDate: input.mealDate,
+      mealType: input.mealType,
       servedAtIst: formatIstDateTime(existingPass.servedAt),
     };
   }
@@ -618,6 +1067,8 @@ export async function manualLookupAndServeByMessId(input: {
   if (input.action === "LOOKUP") {
     return {
       verdict: "VALID",
+      gateName,
+      planState: lifecycle.state,
       message: "Eligible to be served (manual lookup).",
       student: studentInfo,
       mealDate: input.mealDate,
@@ -695,11 +1146,29 @@ export async function manualLookupAndServeByMessId(input: {
       tx
     );
 
+    await tx.scanEvent.create({
+      data: {
+        adminId: input.adminUserId,
+        gateName,
+        verdictCode: "VALID",
+        passId: pass.id,
+        studentId: profile.id,
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+        serveMethod: ServeMethod.MANUAL,
+        tokenHash: sha256Hex(`manual:${pass.id}:${input.mealDate}:${input.mealType}`),
+        createdAt: now,
+      },
+    });
+
     return pass;
   });
 
   return {
     verdict: "VALID",
+    gateName,
+    planState: lifecycle.state,
+    serveMethod: ServeMethod.MANUAL,
     message:
       input.action === "LATE_OVERRIDE"
         ? "Served via late-arrival override."
@@ -708,5 +1177,167 @@ export async function manualLookupAndServeByMessId(input: {
     mealDate: served.mealDate,
     mealType: served.mealType,
     servedAtIst: formatIstDateTime(now),
+  };
+}
+
+export async function getScannerSummary(now: Date = new Date()): Promise<ScannerSummaryResult> {
+  const todayIst = toIstDateString(now);
+  const startUtc = istDateTimeToUtcDate(todayIst, 0);
+  const endUtc = istDateTimeToUtcDate(addIstDays(todayIst, 1), 0);
+
+  const [setting, recentResetLogs, todayEvents] = await Promise.all([
+    prisma.mealSetting.findFirst({
+      where: { effectiveFrom: { lte: todayIst } },
+      orderBy: { effectiveFrom: "desc" },
+    }),
+    isDemoMode()
+      ? prisma.auditLog.findMany({
+          where: {
+            action: "DEMO_SCAN_RESET",
+            targetType: "ScanEvent",
+            targetId: { startsWith: `${todayIst}:` },
+            createdAt: { gte: startUtc, lt: endUtc },
+          },
+          orderBy: { createdAt: "desc" },
+        })
+      : Promise.resolve([]),
+    prisma.scanEvent.findMany({
+      where: {
+        createdAt: { gte: startUtc, lt: endUtc },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 2000,
+    }),
+  ]);
+
+  const resetCutoffByMeal = new Map<MealType, number>();
+  for (const log of recentResetLogs) {
+    const parts = log.targetId.split(":");
+    const mealPart = parts[1] as MealType | undefined;
+    if (mealPart && !resetCutoffByMeal.has(mealPart)) {
+      resetCutoffByMeal.set(mealPart, log.createdAt.getTime());
+    }
+  }
+
+  const visibleEvents = todayEvents.filter((event) => {
+    if (!event.mealType) return true;
+    const resetMs = resetCutoffByMeal.get(event.mealType);
+    if (resetMs === undefined) return true;
+    return event.createdAt.getTime() > resetMs;
+  });
+
+  let verifiedCount = 0;
+  let rejectedCount = 0;
+  for (const ev of visibleEvents) {
+    if (ev.verdictCode === "VALID") {
+      verifiedCount += 1;
+    } else {
+      rejectedCount += 1;
+    }
+  }
+  const total = verifiedCount + rejectedCount;
+  const passRate = total > 0 ? Math.round((verifiedCount / total) * 100) : null;
+
+  const latest20 = visibleEvents.slice(0, 20);
+  const studentIds = Array.from(
+    new Set(latest20.map((e) => e.studentId).filter((id): id is string => Boolean(id)))
+  );
+  const profiles =
+    studentIds.length > 0
+      ? await prisma.studentProfile.findMany({
+          where: { id: { in: studentIds } },
+          select: {
+            id: true,
+            messId: true,
+            user: { select: { name: true } },
+          },
+        })
+      : [];
+  const profileMap = new Map(profiles.map((p) => [p.id, p]));
+
+  const recentScans: RecentGateScanRow[] = latest20.map((event) => {
+    const profile = event.studentId ? profileMap.get(event.studentId) : undefined;
+    return {
+      id: event.id,
+      verdictCode: event.verdictCode,
+      studentName: profile?.user.name ?? null,
+      messId: profile?.messId ?? null,
+      mealDate: event.mealDate,
+      mealType: event.mealType,
+      serveMethod: event.serveMethod,
+      gateName: event.gateName,
+      scannedAtIst: formatIstDateTime(event.createdAt),
+      createdAtIso: event.createdAt.toISOString(),
+    };
+  });
+
+  return {
+    gateName: setting?.gateName ?? "Dining Gate A",
+    autoRotateSec: Math.round(QR_STEP_MS / 1000),
+    isDemoMode: isDemoMode(),
+    todayIst,
+    verifiedCount,
+    rejectedCount,
+    passRate,
+    recentScans,
+  };
+}
+
+export async function demoResetTodayScans(input: {
+  adminUserId: string;
+  mealType: MealType;
+  ipAddress: string;
+  now?: Date;
+  clock?: Clock;
+}): Promise<{ resetPassesCount: number; mealDate: string; mealType: MealType }> {
+  if (!isDemoMode()) {
+    throw new ForbiddenError("Demo scan reset is disabled outside non-production DEMO_MODE.");
+  }
+
+  const now = resolveNow(input.clock, input.now);
+  const todayIst = toIstDateString(now);
+
+  const resetPassesCount = await prisma.$transaction(async (tx) => {
+    const upd = await tx.qrPass.updateMany({
+      where: {
+        mealDate: todayIst,
+        mealType: input.mealType,
+        status: QrPassStatus.SERVED,
+      },
+      data: {
+        status: QrPassStatus.ISSUED,
+        serveMethod: null,
+        servedAt: null,
+        servedById: null,
+        manualReason: null,
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "DEMO_SCAN_RESET",
+        targetType: "ScanEvent",
+        targetId: `${todayIst}:${input.mealType}`,
+        afterJson: {
+          mealDate: todayIst,
+          mealType: input.mealType,
+          resetPassesCount: upd.count,
+          resetAtIso: now.toISOString(),
+        },
+        ipAddress: input.ipAddress,
+        createdAt: now,
+      },
+      tx
+    );
+
+    return upd.count;
+  });
+
+  return {
+    resetPassesCount,
+    mealDate: todayIst,
+    mealType: input.mealType,
   };
 }

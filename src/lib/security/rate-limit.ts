@@ -3,6 +3,25 @@ import { rateLimitRepository } from "@/repositories/rate-limit.repository";
 
 export const MAX_PASSWORD_FAILURES = 5;
 export const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+export const ADMIN_SCAN_RATE_LIMIT = 120;
+export const ADMIN_SCAN_WINDOW_MS = 60 * 1000;
+
+export async function enforceAdminScanRateLimit(
+  adminId: string,
+  now: Date = new Date(),
+  repo: RateLimitRepoLike = rateLimitRepository
+): Promise<void> {
+  const key = `scan:admin:${adminId}`;
+  const record = await repo.upsertWindowCount(key, ADMIN_SCAN_WINDOW_MS, now);
+  if (record.count > ADMIN_SCAN_RATE_LIMIT) {
+    const elapsedMs = now.getTime() - record.windowStart.getTime();
+    const retryAfter = Math.max(1, Math.ceil((ADMIN_SCAN_WINDOW_MS - elapsedMs) / 1000));
+    throw new TooManyRequestsError(
+      "Scanner rate limit reached (max 120 scans per minute). Wait a few seconds before scanning again.",
+      retryAfter
+    );
+  }
+}
 
 export interface RateLimitRepoLike {
   findByKey: typeof rateLimitRepository.findByKey;

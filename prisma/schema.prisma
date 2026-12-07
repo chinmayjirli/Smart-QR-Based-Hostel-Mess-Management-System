@@ -189,6 +189,7 @@ model MealSetting {
   guestMealFeePaise        Int      @default(6000) @map("guest_meal_fee_paise")
   defaultPlanType          PlanType @default(MONTHLY) @map("default_plan_type")
   emailAdminOnNewReg       Boolean  @default(false) @map("email_admin_on_new_reg")
+  gateName                 String   @default("Dining Gate A") @map("gate_name")
   createdById              String?  @map("created_by_id")
   createdAt                DateTime @default(now()) @map("created_at")
 
@@ -503,4 +504,24 @@ model EmailLog {
   @@index([sentAt])
   @@index([purpose, sentAt])
   @@map("email_logs")
+}
+
+model ScanEvent {
+  id          String       @id @default(cuid())
+  adminId     String       @map("admin_id")
+  gateName    String       @default("Dining Gate A") @map("gate_name")
+  verdictCode String       @map("verdict_code")
+  passId      String?      @map("pass_id")
+  studentId   String?      @map("student_id")
+  mealDate    String?      @map("meal_date")
+  mealType    MealType?    @map("meal_type")
+  serveMethod ServeMethod? @map("serve_method")
+  tokenHash   String       @map("token_hash")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@index([createdAt(sort: Desc)])
+  @@index([mealDate, createdAt(sort: Desc)])
+  @@index([adminId, createdAt(sort: Desc)])
+  @@index([passId])
+  @@map("scan_events")
 }

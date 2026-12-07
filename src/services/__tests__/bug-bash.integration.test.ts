@@ -164,7 +164,7 @@ describe("Phase 4 Bug Bash Real-PostgreSQL Scenarios", () => {
       ipAddress: "127.0.0.1",
       now: new Date(tBoundary + 36 * 1000),
     });
-    expect(replayScan.verdict).toBe("INVALID");
+    expect(replayScan.verdict).toBe("EXPIRED_CODE");
     expect(replayScan.message).toMatch(/Expired QR code/i);
 
     // 2. Scan TOO_EARLY (5 min before lunch window starts at 12:30)
@@ -253,15 +253,21 @@ describe("Phase 4 Bug Bash Real-PostgreSQL Scenarios", () => {
     // 6. PLAN_EXPIRED verdict
     await prisma.cancellation.deleteMany({ where: { studentId: profile.id } });
     const expiredDate = "2027-02-01";
+    const expiredNow = istDateTimeToUtcDate(expiredDate, 13 * 60);
     await prisma.qrPass.update({
       where: { id: issued.pass.id },
       data: { mealDate: expiredDate },
     });
+    const expTok = await generateRotatingQrToken(
+      issued.pass.code,
+      issued.pass.secret,
+      expiredNow.getTime()
+    );
     const expScan = await scanQrPass({
       adminUserId: admin.id,
-      token: revTok.token,
+      token: expTok.token,
       ipAddress: "127.0.0.1",
-      now: istDateTimeToUtcDate(expiredDate, 13 * 60),
+      now: expiredNow,
     });
     expect(expScan.verdict).toBe("PLAN_EXPIRED");
 

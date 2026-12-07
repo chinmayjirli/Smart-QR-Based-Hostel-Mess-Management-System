@@ -66,6 +66,15 @@ export function parseRotatingQrToken(
   return { passCode, step, sig };
 }
 
+export function constantTimeEqual(a: string, b: string): boolean {
+  const maxLen = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < maxLen; i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 export async function verifyRotatingQrToken(
   token: string,
   expectedPassCode: string,
@@ -75,6 +84,11 @@ export async function verifyRotatingQrToken(
   const parsed = parseRotatingQrToken(token);
   if (!parsed || parsed.passCode !== expectedPassCode) {
     return { valid: false, reason: "BAD_FORMAT" };
+  }
+
+  const expectedSig = await computeRotatingQrSignature(expectedPassCode, secretHex, parsed.step);
+  if (!constantTimeEqual(expectedSig, parsed.sig)) {
+    return { valid: false, reason: "BAD_MAC" };
   }
 
   const currentStep = getQrStep(nowMs);
@@ -90,11 +104,6 @@ export async function verifyRotatingQrToken(
 
   if (!allowedSteps.has(parsed.step)) {
     return { valid: false, reason: "EXPIRED_ROTATION" };
-  }
-
-  const expectedSig = await computeRotatingQrSignature(expectedPassCode, secretHex, parsed.step);
-  if (expectedSig !== parsed.sig) {
-    return { valid: false, reason: "BAD_MAC" };
   }
 
   return { valid: true };

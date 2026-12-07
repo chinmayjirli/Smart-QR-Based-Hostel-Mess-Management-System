@@ -12,18 +12,26 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   INVALID_PAUSE_RESUME_MS,
+  SCANNER_SOUND_STORAGE_KEY,
   VALID_PAUSE_RESUME_MS,
   getCameraErrorDetails,
   getCameraStatusBadge,
   type FriendlyCameraError,
   type ScannerCameraStatus,
 } from "@/lib/scanner/camera-errors";
+import { playScanSound, triggerScanVibration } from "@/lib/scanner/feedback";
 import { toIstDateString } from "@/lib/time/ist";
 
 interface ScanResultDto {
   verdict: string;
   message: string;
   isGuest?: boolean;
+  serveMethod?: string;
+  gateName?: string;
+  servedByName?: string;
+  planState?: string;
+  mealDate?: string;
+  mealType?: MealType;
   servedAtIst?: string;
   student?: {
     name: string;
@@ -31,6 +39,30 @@ interface ScanResultDto {
     roomNumber: string;
     photoThumbUrl: string;
   };
+}
+
+interface RecentScanRowDto {
+  id: string;
+  verdictCode: string;
+  studentName: string | null;
+  messId: string | null;
+  mealDate: string | null;
+  mealType: MealType | null;
+  serveMethod: string | null;
+  gateName: string;
+  scannedAtIst: string;
+  createdAtIso: string;
+}
+
+interface ScannerSummaryDto {
+  gateName: string;
+  autoRotateSec: number;
+  isDemoMode: boolean;
+  todayIst: string;
+  verifiedCount: number;
+  rejectedCount: number;
+  passRate: number | null;
+  recentScans: RecentScanRowDto[];
 }
 
 export default function AdminScannerPage() {
@@ -56,11 +88,13 @@ export default function AdminScannerPage() {
   const [walkInMode, setWalkInMode] = useState<PaymentMode>(PaymentMode.CASH);
   const [walkInHostMessId, setWalkInHostMessId] = useState("");
   const [walkInMsg, setWalkInMsg] = useState<string | null>(null);
-  const [scanHistory, setScanHistory] = useState<
-    Array<{ id: number; verdict: string; name: string; messId: string; time: string }>
-  >([]);
+  const [recentScans, setRecentScans] = useState<RecentScanRowDto[]>([]);
   const [verifiedCount, setVerifiedCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
+  const [serverPassRate, setServerPassRate] = useState<number | null>(null);
+  const [gateName, setGateName] = useState("Dining Gate A");
+  const [autoRotateSec, setAutoRotateSec] = useState(30);
+  const [soundEnabled, setSoundEnabled] = useState(false);
 
   const resumeTimerRef = useRef<number | null>(null);
 
@@ -73,35 +107,83 @@ export default function AdminScannerPage() {
 
   useEffect(() => clearResumeTimer, [clearResumeTimer]);
 
-  const submitQrToken = useCallback(async (token: string): Promise<ScanResultDto> => {
-    const res = await fetch("/api/admin/scanner/scan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ token }),
-    });
-    const json = (await res.json()) as ScanResultDto;
-    setLastResult(json);
-    if (json.verdict === "VALID") {
-      setVerifiedCount((c) => c + 1);
-    } else {
-      setRejectedCount((c) => c + 1);
+  useEffect(() => {
+    try {
+      const savedSound = window.localStorage.getItem(SCANNER_SOUND_STORAGE_KEY);
+      if (savedSound === "true") {
+        setSoundEnabled(true);
+      }
+    } catch {
+      // Ignore storage errors.
     }
-    setScanHistory((prev) => [
-      {
-        id: Date.now(),
-        verdict: json.verdict,
-        name: json.student?.name ?? "Unknown Pass",
-        messId: json.student?.messId ?? "—",
-        time: new Date().toLocaleTimeString("en-IN", {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        }),
-      },
-      ...prev.slice(0, 4),
-    ]);
-    return json;
   }, []);
+
+  const toggleSound = useCallback(() => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SCANNER_SOUND_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
+
+  const refreshSummary = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/scanner/summary", { cache: "no-store" });
+      if (!res.ok) return;
+      const summary = (await res.json()) as ScannerSummaryDto;
+      setGateName(summary.gateName);
+      setAutoRotateSec(summary.autoRotateSec);
+      setVerifiedCount(summary.verifiedCount);
+      setRejectedCount(summary.rejectedCount);
+      setServerPassRate(summary.passRate);
+      setRecentScans(summary.recentScans);
+    } catch {
+      // Keep previous summary on transient network errors.
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshSummary();
+    const intervalId = window.setInterval(() => {
+      void refreshSummary();
+    }, 15_000);
+    return () => window.clearInterval(intervalId);
+  }, [refreshSummary]);
+
+  const submitQrToken = useCallback(
+    async (token: string): Promise<ScanResultDto> => {
+      const res = await fetch("/api/admin/scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+
+      let result: ScanResultDto;
+      if (!res.ok) {
+        const errPayload = (await res.json().catch(() => ({}))) as {
+          error?: { message?: string };
+        };
+        result = {
+          verdict: "INVALID",
+          message: errPayload.error?.message ?? "Scan request rejected.",
+        };
+      } else {
+        result = (await res.json()) as ScanResultDto;
+      }
+
+      const isValid = result.verdict === "VALID";
+      setLastResult(result);
+      triggerScanVibration(isValid);
+      playScanSound(isValid, soundEnabled);
+      void refreshSummary();
+      return result;
+    },
+    [refreshSummary, soundEnabled],
+  );
 
   const startCamera = useCallback(() => {
     clearResumeTimer();
@@ -227,6 +309,9 @@ export default function AdminScannerPage() {
       return;
     }
     setLastResult(json);
+    if (action !== "LOOKUP") {
+      void refreshSummary();
+    }
   };
 
   const handleWalkIn = async (e: React.FormEvent) => {
@@ -258,8 +343,7 @@ export default function AdminScannerPage() {
         ? "warning"
         : "destructive";
 
-  const totalScans = verifiedCount + rejectedCount;
-  const passRate = totalScans > 0 ? `${Math.round((verifiedCount / totalScans) * 100)}%` : "—";
+  const passRate = serverPassRate !== null ? `${serverPassRate}%` : "—";
 
   const statusBadge = getCameraStatusBadge(cameraStatus);
   const statusPillClasses =
@@ -300,6 +384,15 @@ export default function AdminScannerPage() {
               {statusBadge.label}
             </span>
             <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={toggleSound}
+              aria-pressed={soundEnabled}
+            >
+              {soundEnabled ? "Sound: On" : "Sound: Off"}
+            </Button>
+            <Button
               variant={cameraActive ? "destructive" : "default"}
               onClick={() => {
                 if (cameraActive) {
@@ -330,7 +423,7 @@ export default function AdminScannerPage() {
                 </span>
               </div>
               <span className="rounded-full bg-light-primary-soft px-2.5 py-1 font-label text-label-sm text-light-on-primary-soft tabular-nums">
-                Auto-Rotate 30s
+                Auto-Rotate {autoRotateSec}s
               </span>
             </div>
 
@@ -338,7 +431,7 @@ export default function AdminScannerPage() {
               active={cameraActive}
               paused={cameraPaused}
               pauseOutcome={pauseOutcome}
-              gateName="Dining Gate A"
+              gateName={gateName}
               status={cameraStatus}
               error={cameraError}
               onStartRequested={startCamera}
@@ -372,11 +465,15 @@ export default function AdminScannerPage() {
               className={`rounded-md border bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-gutter-md ${
                 lastResult?.verdict === "VALID"
                   ? "border-light-success"
-                  : lastResult
+                  : lastResult?.verdict === "ALREADY_SERVED" ||
+                      lastResult?.verdict === "TOO_EARLY"
                     ? "border-light-warning"
-                    : "border-light-outline-variant"
+                    : lastResult
+                      ? "border-light-error"
+                      : "border-light-outline-variant"
               }`}
-              aria-live="polite"
+              role="status"
+              aria-live="assertive"
             >
               {lastResult ? (
                 <>
@@ -384,15 +481,49 @@ export default function AdminScannerPage() {
                     className={`flex items-center justify-between gap-2 rounded px-3 py-2.5 ${
                       lastResult.verdict === "VALID"
                         ? "bg-light-success-container text-light-on-success-container"
-                        : "bg-light-warning-container text-light-on-warning-container"
+                        : lastResult.verdict === "ALREADY_SERVED" ||
+                            lastResult.verdict === "TOO_EARLY"
+                          ? "bg-light-warning-container text-light-on-warning-container"
+                          : "bg-light-error-container text-light-on-error-container"
                     }`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {lastResult.verdict === "VALID" ? (
+                        <svg
+                          className="h-4 w-4 shrink-0"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      ) : (
+                        <svg
+                          className="h-4 w-4 shrink-0"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth={2.5}
+                          aria-hidden="true"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M6 18L18 6M6 6l12 12"
+                          />
+                        </svg>
+                      )}
                       <Badge variant={verdictVariant}>{lastResult.verdict}</Badge>
                       {lastResult.isGuest && <Badge variant="outline">Guest Pass</Badge>}
+                      {lastResult.planState && (
+                        <Badge variant="outline">{lastResult.planState}</Badge>
+                      )}
                     </div>
                     <span className="font-mono text-xs tabular-nums">
-                      {lastResult.servedAtIst ?? "Live"}
+                      {lastResult.servedAtIst ??
+                        (lastResult.mealType ? `${lastResult.mealType}` : "Live")}
                     </span>
                   </div>
                   <p className="font-label text-sm font-semibold text-light-on-surface">
@@ -414,6 +545,11 @@ export default function AdminScannerPage() {
                           {lastResult.student.messId ?? "No MESS ID"} · Room{" "}
                           {lastResult.student.roomNumber}
                         </span>
+                        {(lastResult.mealType || lastResult.mealDate) && (
+                          <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                            {lastResult.mealType ?? ""} {lastResult.mealDate ?? ""}
+                          </span>
+                        )}
                       </div>
                     </div>
                   )}
@@ -457,35 +593,48 @@ export default function AdminScannerPage() {
               </div>
             </div>
 
-            {/* Session Gate Scan Feed */}
+            {/* Database-Backed Gate Scan Feed */}
             <div className="flex-1 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <h2 className="font-headline text-headline-sm text-light-on-surface">
                   Recent Gate Scans
                 </h2>
                 <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Session Feed
+                  Latest 20 · DB Live
                 </span>
               </div>
-              {scanHistory.length === 0 ? (
+              {recentScans.length === 0 ? (
                 <p className="py-4 text-center text-xs text-light-on-surface-variant">
-                  No tokens scanned in this browser session yet.
+                  No scans recorded at the gate today yet.
                 </p>
               ) : (
-                <ul className="divide-y divide-light-outline-variant">
-                  {scanHistory.map((item) => (
+                <ul className="divide-y divide-light-outline-variant max-h-80 overflow-y-auto">
+                  {recentScans.map((item) => (
                     <li
                       key={item.id}
                       className="flex items-center justify-between gap-2 py-2 text-xs"
                     >
-                      <div className="flex flex-col">
-                        <span className="font-semibold text-light-on-surface">{item.name}</span>
+                      <div className="flex flex-col min-w-0">
+                        <span className="truncate font-semibold text-light-on-surface">
+                          {item.studentName ?? "Unrecognized Pass"}
+                        </span>
                         <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                          {item.messId} · {item.time}
+                          {item.messId ?? "—"}
+                          {item.mealType ? ` · ${item.mealType}` : ""}
+                          {item.serveMethod === "MANUAL" ? " · Manual" : ""} · {item.scannedAtIst}
                         </span>
                       </div>
-                      <Badge variant={item.verdict === "VALID" ? "success" : "warning"}>
-                        {item.verdict}
+                      <Badge
+                        variant={
+                          item.verdictCode === "VALID"
+                            ? "success"
+                            : item.verdictCode === "ALREADY_SERVED" ||
+                                item.verdictCode === "TOO_EARLY"
+                              ? "warning"
+                              : "destructive"
+                        }
+                      >
+                        {item.verdictCode}
                       </Badge>
                     </li>
                   ))}

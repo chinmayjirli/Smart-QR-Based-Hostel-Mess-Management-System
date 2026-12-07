@@ -13,6 +13,7 @@ import {
 import { assertDemoSeedAllowed } from "../src/lib/env";
 import { generateOpaqueToken, hashPassword } from "../src/lib/security/crypto";
 import { processStudentPhoto, storeStudentPhotos } from "../src/lib/storage/photo";
+<<<<<<< HEAD
 import { createFixedClock } from "../src/lib/time/clock";
 import {
   addIstDays,
@@ -40,11 +41,16 @@ import { submitMealRating } from "../src/services/rating.service";
 import { markStudentRefundPaid } from "../src/services/refund.service";
 import { DEMO_STUDENTS, renderInitialsAvatarBuffer } from "./demo-data";
 import { loadLocalEnvForCli } from "./demo-env";
+=======
+import { addIstDays, istDateTimeToUtcDate, toIstDateString } from "../src/lib/time/ist";
+import { FOURTEEN_DAY_VEG_MENU, MENU_CYCLE_ANCHOR_DATE } from "./mess-menu";
+>>>>>>> f5ec92821cb13aa3a2b6b764fdd5f68779d861b8
 
 const DEMO_STUDENT_PASSWORD = "DemoStudent123!";
 const SECOND_ADMIN_EMAIL = "warden.desk@staff.example.com";
 const SECOND_ADMIN_PASSWORD = "DemoAdmin123!";
 
+<<<<<<< HEAD
 async function ensureDemoAssets(rootDir: string = process.cwd()): Promise<string[]> {
   const dir = path.join(rootDir, "demo-assets");
   await fs.mkdir(dir, { recursive: true });
@@ -52,6 +58,20 @@ async function ensureDemoAssets(rootDir: string = process.cwd()): Promise<string
     { file: "sample-student-1.png", name: "Riya Deshpande", colorIdx: 0 },
     { file: "sample-student-2.png", name: "Aravind Joshi", colorIdx: 1 },
     { file: "sample-student-3.png", name: "Neha Kulkarni", colorIdx: 2 },
+=======
+async function generateSyntheticPhotos(count = 10) {
+  const palette = [
+    { r: 29, g: 133, b: 95 },
+    { r: 37, g: 99, b: 235 },
+    { r: 217, g: 119, b: 6 },
+    { r: 124, g: 58, b: 237 },
+    { r: 220, g: 38, b: 38 },
+    { r: 13, g: 148, b: 136 },
+    { r: 79, g: 70, b: 229 },
+    { r: 180, g: 83, b: 9 },
+    { r: 5, g: 150, b: 105 },
+    { r: 190, g: 24, b: 93 },
+>>>>>>> f5ec92821cb13aa3a2b6b764fdd5f68779d861b8
   ];
   const createdPaths: string[] = [];
   for (const s of samples) {
@@ -264,6 +284,7 @@ export async function seedDemoDataset(
       },
     }));
 
+<<<<<<< HEAD
   // 3. Seed Finalized 14-Day Rotating Hostel Mess Menu (Week 1 & Week 2 -> repeats in Weeks 3 & 4)
   await syncFinalized14DayMenu({
     adminUserId: admin1.id,
@@ -322,6 +343,21 @@ export async function seedDemoDataset(
         photoBuffer: rawPhoto,
         ipAddress: syntheticIp,
         clock: regClock,
+=======
+  // Seed the approved 14-day menu cycle (Week 1 + Week 2, repeated continuously).
+  await prisma.menuCycle.deleteMany({});
+  for (const entry of FOURTEEN_DAY_VEG_MENU) {
+    const norm = normalizeDishList(entry.dishes);
+    await prisma.menuCycle.create({
+      data: {
+        cycleLength: 14,
+        dayIndex: entry.dayIndex,
+        mealType: entry.mealType,
+        dishes: norm.displayDishes,
+        normalizedDishes: norm.normalizedDishes,
+        anchorDate: MENU_CYCLE_ANCHOR_DATE,
+        updatedById: admin.id,
+>>>>>>> f5ec92821cb13aa3a2b6b764fdd5f68779d861b8
       },
       { turnstile: { verify: async () => true } }
     );
@@ -426,12 +462,18 @@ export async function seedDemoDataset(
     });
   }
 
+<<<<<<< HEAD
   const approvedRuntimes = runtimes.filter((r) => r.messId !== null);
 
   // 5. Simulate multi-day cancellations + ~10% daily cancellations (higher on weekends) + un-cancellations
   const meals = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER];
   const cancelledSet = new Set<string>(); // `${profileId}:${mealDate}:${mealType}`
   const adminLateCancelSet = new Set<string>();
+=======
+  // 10 synthetic photos reused across 15 dummy students
+  const photoPool = await generateSyntheticPhotos(10);
+  const approvedProfiles: Array<{ id: string; userId: string }> = [];
+>>>>>>> f5ec92821cb13aa3a2b6b764fdd5f68779d861b8
 
   // 4 students with 3-5 day multi-day leave blocks (all strictly before cut-off)
   const blockStudents = [

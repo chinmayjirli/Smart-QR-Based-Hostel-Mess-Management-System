@@ -91,20 +91,6 @@ export function resolveMealMenuFromRecords(input: {
     };
   }
 
-  if (input.weeklyTemplate && input.weeklyTemplate.dishes.length > 0) {
-    return {
-      mealDate: input.mealDate,
-      mealType: input.mealType,
-      source: "WEEKLY_TEMPLATE",
-      dishes: input.weeklyTemplate.dishes,
-      normalizedDishes: input.weeklyTemplate.normalizedDishes,
-      isPublished: true,
-      isMealClosed: false,
-      closedReason: null,
-      emergencyWindowUntil: null,
-    };
-  }
-
   if (input.cycleEntries.length > 0) {
     const first = input.cycleEntries[0]!;
     const offset = diffIstDays(first.anchorDate, input.mealDate);
@@ -124,6 +110,20 @@ export function resolveMealMenuFromRecords(input: {
         emergencyWindowUntil: null,
       };
     }
+  }
+
+  if (input.weeklyTemplate && input.weeklyTemplate.dishes.length > 0) {
+    return {
+      mealDate: input.mealDate,
+      mealType: input.mealType,
+      source: "WEEKLY_TEMPLATE",
+      dishes: input.weeklyTemplate.dishes,
+      normalizedDishes: input.weeklyTemplate.normalizedDishes,
+      isPublished: true,
+      isMealClosed: false,
+      closedReason: null,
+      emergencyWindowUntil: null,
+    };
   }
 
   return {

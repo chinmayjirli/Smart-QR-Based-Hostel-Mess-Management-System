@@ -191,7 +191,7 @@ export default function AdminScannerPage() {
       setLastResult(result);
       triggerScanVibration(isValid);
       playScanSound(isValid, soundEnabled);
-      void refreshSummary();
+      await refreshSummary();
       return result;
     },
     [demoMealOverride, isDemoModeFlag, refreshSummary, soundEnabled],

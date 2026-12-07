@@ -364,17 +364,12 @@ export function AdminShell({
                 {ADMIN_NAV_ITEMS.map((item) => {
                   const Icon = item.icon;
                   const active = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={() => setDrawerOpen(false)}
-                      className={
-                        active
-                          ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2.5 text-xs font-semibold text-light-on-primary-soft"
-                          : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface-subtle hover:text-light-on-surface"
-                      }
-                    >
+                  const useHardNav = item.href === "/admin/scanner" || pathname === "/admin/scanner";
+                  const navClasses = active
+                    ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2.5 text-xs font-semibold text-light-on-primary-soft"
+                    : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2.5 text-xs font-semibold text-light-on-surface-variant hover:bg-light-surface-subtle hover:text-light-on-surface";
+                  const inner = (
+                    <>
                       <span className="flex items-center gap-2.5">
                         <Icon className="h-4 w-4 shrink-0" />
                         <span>{item.label}</span>
@@ -384,6 +379,25 @@ export function AdminShell({
                           {pendingApprovalsCount}
                         </span>
                       )}
+                    </>
+                  );
+                  return useHardNav ? (
+                    <a
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      className={navClasses}
+                    >
+                      {inner}
+                    </a>
+                  ) : (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setDrawerOpen(false)}
+                      className={navClasses}
+                    >
+                      {inner}
                     </Link>
                   );
                 })}
@@ -427,16 +441,12 @@ export function AdminShell({
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = pathname === item.href;
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={
-                      active
-                        ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2 text-xs font-semibold text-light-on-primary-soft transition"
-                        : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-light-on-surface-variant transition hover:bg-light-surface-subtle hover:text-light-on-surface"
-                    }
-                  >
+                const useHardNav = item.href === "/admin/scanner" || pathname === "/admin/scanner";
+                const navClasses = active
+                  ? "flex items-center justify-between gap-2.5 rounded-lg bg-light-primary-soft px-3 py-2 text-xs font-semibold text-light-on-primary-soft transition"
+                  : "flex items-center justify-between gap-2.5 rounded-lg px-3 py-2 text-xs font-semibold text-light-on-surface-variant transition hover:bg-light-surface-subtle hover:text-light-on-surface";
+                const inner = (
+                  <>
                     <span className="flex items-center gap-2.5">
                       <Icon className="h-4 w-4 shrink-0" />
                       <span>{item.label}</span>
@@ -449,6 +459,15 @@ export function AdminShell({
                         {pendingApprovalsCount}
                       </span>
                     )}
+                  </>
+                );
+                return useHardNav ? (
+                  <a key={item.href} href={item.href} className={navClasses}>
+                    {inner}
+                  </a>
+                ) : (
+                  <Link key={item.href} href={item.href} className={navClasses}>
+                    {inner}
                   </Link>
                 );
               })}

@@ -188,7 +188,32 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   // 4. Admin Scanner verifies rotating QR (first scan VALID/window, second scan ALREADY_SERVED)
   await adminPage.goto("/admin/scanner");
-  await adminPage.getByPlaceholder(/Paste QR token/i).fill(qrIssueRes.rotatingToken!);
+  // Mint/read fresh rotating token right before scanning so slow render cannot cross 30s boundary
+  const freshQrRes = await studentPage.evaluate(async () => {
+    const now = new Date();
+    const ist = new Date(now.getTime() + 330 * 60 * 1000);
+    const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    let targetDate = ist.toISOString().slice(0, 10);
+    let mealType: "BREAKFAST" | "LUNCH" | "DINNER" = "DINNER";
+    if (mins <= 630) {
+      mealType = "BREAKFAST";
+    } else if (mins <= 900) {
+      mealType = "LUNCH";
+    } else if (mins <= 1290) {
+      mealType = "DINNER";
+    } else {
+      const tomorrow = new Date(ist.getTime() + 24 * 60 * 60 * 1000);
+      targetDate = tomorrow.toISOString().slice(0, 10);
+      mealType = "BREAKFAST";
+    }
+    const res = await fetch("/api/student/qr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mealDate: targetDate, mealType }),
+    });
+    return res.json() as Promise<{ rotatingToken?: string }>;
+  });
+  await adminPage.getByPlaceholder(/Paste QR token/i).fill(freshQrRes.rotatingToken!);
   await adminPage.getByRole("button", { name: /Verify Token/i }).click();
   await expect(adminPage.getByText(/VALID|TOO_EARLY|OUTSIDE_WINDOW/).first()).toBeVisible();
 

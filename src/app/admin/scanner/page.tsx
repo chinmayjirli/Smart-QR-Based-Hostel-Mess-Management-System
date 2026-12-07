@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType, PaymentMode } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import {
+  DemoScannerHelpers,
+  type DemoMealOverrideOption,
+} from "@/components/scanner/demo-scanner-helpers";
 import { GateQrScanner } from "@/components/scanner/gate-qr-scanner";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -94,6 +98,8 @@ export default function AdminScannerPage() {
   const [serverPassRate, setServerPassRate] = useState<number | null>(null);
   const [gateName, setGateName] = useState("Dining Gate A");
   const [autoRotateSec, setAutoRotateSec] = useState(30);
+  const [isDemoModeFlag, setIsDemoModeFlag] = useState(false);
+  const [demoMealOverride, setDemoMealOverride] = useState<DemoMealOverrideOption>("REAL_TIME");
   const [soundEnabled, setSoundEnabled] = useState(false);
 
   const resumeTimerRef = useRef<number | null>(null);
@@ -137,6 +143,7 @@ export default function AdminScannerPage() {
       const summary = (await res.json()) as ScannerSummaryDto;
       setGateName(summary.gateName);
       setAutoRotateSec(summary.autoRotateSec);
+      setIsDemoModeFlag(summary.isDemoMode);
       setVerifiedCount(summary.verifiedCount);
       setRejectedCount(summary.rejectedCount);
       setServerPassRate(summary.passRate);
@@ -159,7 +166,12 @@ export default function AdminScannerPage() {
       const res = await fetch("/api/admin/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({
+          token,
+          ...(isDemoModeFlag && demoMealOverride !== "REAL_TIME"
+            ? { demoMealOverride }
+            : {}),
+        }),
       });
 
       let result: ScanResultDto;
@@ -182,7 +194,7 @@ export default function AdminScannerPage() {
       void refreshSummary();
       return result;
     },
-    [refreshSummary, soundEnabled],
+    [demoMealOverride, isDemoModeFlag, refreshSummary, soundEnabled],
   );
 
   const startCamera = useCallback(() => {
@@ -747,6 +759,16 @@ export default function AdminScannerPage() {
             </form>
           </CardContent>
         </Card>
+
+        <DemoScannerHelpers
+          enabled={isDemoModeFlag}
+          demoMealOverride={demoMealOverride}
+          onDemoMealOverrideChange={setDemoMealOverride}
+          onTokenDecodedFromImage={async (token) => {
+            await submitQrToken(token);
+          }}
+          onAfterReset={refreshSummary}
+        />
       </div>
     </AdminShell>
   );

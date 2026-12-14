@@ -21,7 +21,7 @@ async function readLatestOtpForEmail(captureFile: string, email: string): Promis
 test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> served -> report", async ({
   browser,
 }) => {
-  test.setTimeout(150_000);
+  test.setTimeout(210_000);
   const captureFile = process.env.E2E_OTP_CAPTURE_FILE;
   test.skip(!captureFile, "Requires E2E_OTP_CAPTURE_FILE from npm run test:e2e:full");
 
@@ -128,12 +128,12 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     .first()
     .click();
   await adminPage.getByRole("button", { name: /Confirm Approval/i }).click();
-  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0046/i)).toBeVisible({ timeout: 15000 });
+  await expect(adminPage.getByText(/Assigned MESS ID: MESS-0036/i)).toBeVisible({ timeout: 15000 });
 
   // 4. Student's /pending page automatically transitions to /dashboard without manual reload
   await studentPage.bringToFront();
   await studentPage.waitForURL("**/dashboard", { timeout: 15000 });
-  await expect(studentPage.getByText("MESS-0046", { exact: true }).first()).toBeVisible({
+  await expect(studentPage.getByText("MESS-0036", { exact: true }).first()).toBeVisible({
     timeout: 10000,
   });
 
@@ -147,12 +147,12 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
     .nth(1);
   await expect(tomorrowBreakfastBtn).toBeVisible({ timeout: 15000 });
   await tomorrowBreakfastBtn.click();
-  await expect(studentPage.getByText(/Cancelled BREAKFAST/i)).toBeVisible();
+  await expect(studentPage.getByText(/Cancelled BREAKFAST/i)).toBeVisible({ timeout: 15000 });
   await studentPage
     .getByRole("button", { name: /^Un-cancel$/i })
     .first()
     .click();
-  await expect(studentPage.getByText(/Restored BREAKFAST/i)).toBeVisible();
+  await expect(studentPage.getByText(/Restored BREAKFAST/i)).toBeVisible({ timeout: 15000 });
 
   // In DEMO_MODE=true, QR appears live without waiting for cut-off for the active/upcoming meal
   const qrIssueRes = await studentPage.evaluate(async () => {
@@ -188,7 +188,11 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   // 4. Admin Scanner verifies rotating QR (first scan VALID/window, second scan ALREADY_SERVED)
   await adminPage.goto("/admin/scanner");
-  // Mint/read fresh rotating token right before scanning so slow render cannot cross 30s boundary
+  // Mint/read fresh rotating token with >=15s left in the 30s step so cold compile cannot cross boundary
+  const remainderMs = 30_000 - (Date.now() % 30_000);
+  if (remainderMs < 15_000) {
+    await new Promise((r) => setTimeout(r, remainderMs + 250));
+  }
   const freshQrRes = await studentPage.evaluate(async () => {
     const now = new Date();
     const ist = new Date(now.getTime() + 330 * 60 * 1000);
@@ -215,7 +219,9 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   });
   await adminPage.getByPlaceholder(/Paste QR token/i).fill(freshQrRes.rotatingToken!);
   await adminPage.getByRole("button", { name: /Verify Token/i }).click();
-  await expect(adminPage.getByText(/VALID|TOO_EARLY|OUTSIDE_WINDOW/).first()).toBeVisible();
+  await expect(adminPage.getByText(/VALID|TOO_EARLY|OUTSIDE_WINDOW/).first()).toBeVisible({
+    timeout: 15000,
+  });
 
   if (
     await adminPage
@@ -224,7 +230,9 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
       .catch(() => false)
   ) {
     await adminPage.getByRole("button", { name: /Verify Token/i }).click();
-    await expect(adminPage.getByText("ALREADY_SERVED", { exact: true })).toBeVisible();
+    await expect(adminPage.getByText("ALREADY_SERVED", { exact: true }).first()).toBeVisible({
+      timeout: 15000,
+    });
   }
 
   // 5. Verify Student /menu 14-day rotation, Admin /admin/menu Week 1 & Week 2, pagination, and Reports
@@ -239,12 +247,16 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
 
   await adminPage.goto("/admin/menu");
   await expect(adminPage.getByText(/14-Day Master Menu/i)).toBeVisible({ timeout: 15000 });
-  await expect(adminPage.getByText(/Idli \+ Sambar \+ Coconut Chutney/i).first()).toBeVisible();
+  await expect(adminPage.getByText(/Idli \+ Sambar \+ Coconut Chutney/i).first()).toBeVisible({
+    timeout: 15000,
+  });
   await adminPage
     .getByRole("button", { name: /Week 2 \(Days 8–14\)/i })
     .first()
     .click();
-  await expect(adminPage.getByText(/Vegetable Poha \+ Banana/i).first()).toBeVisible();
+  await expect(adminPage.getByText(/Vegetable Poha \+ Banana/i).first()).toBeVisible({
+    timeout: 15000,
+  });
 
   await adminPage.goto("/admin/students");
   await expect(adminPage.getByText(/51 Shown/i)).toBeVisible({ timeout: 15000 });

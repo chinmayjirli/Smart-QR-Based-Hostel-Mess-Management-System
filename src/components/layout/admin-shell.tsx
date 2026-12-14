@@ -23,7 +23,15 @@ import {
 } from "lucide-react";
 import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
+import { ConnectionStatusPill } from "@/components/realtime/connection-status-pill";
+import {
+  RealtimeProvider,
+  useRealtimeEvent,
+  useRealtimeResync,
+  useRealtimeStatus,
+} from "@/components/realtime/realtime-provider";
 import { Button } from "@/components/ui/button";
+import { formatIstDateTime } from "@/lib/time/ist";
 
 const ADMIN_NAV_ITEMS = [
   { href: "/admin", label: "Live Operations", icon: UserCheck },
@@ -45,7 +53,7 @@ interface AdminNotificationItem {
   type: string;
   title: string;
   body: string;
-  payloadJson?: { studentProfileId?: string; studentName?: string } | null;
+  payloadJson?: { studentProfileId?: string; studentName?: string; href?: string } | null;
   readAt: string | null;
   createdAt: string;
 }
@@ -73,8 +81,23 @@ export function AdminShell({
   adminName?: string;
   children: React.ReactNode;
 }) {
+  return (
+    <RealtimeProvider userId={adminName} enabled>
+      <AdminShellInner adminName={adminName}>{children}</AdminShellInner>
+    </RealtimeProvider>
+  );
+}
+
+function AdminShellInner({
+  adminName,
+  children,
+}: {
+  adminName?: string;
+  children: React.ReactNode;
+}) {
   const router = useRouter();
   const pathname = usePathname();
+  const { status: realtimeStatus, disconnect, syncNow } = useRealtimeStatus();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [notifications, setNotifications] = useState<AdminNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -158,12 +181,13 @@ export function AdminShell({
       const nextPending = json.pendingApprovalsCount ?? 0;
 
       if (seenIdsRef.current !== null) {
-        const newlyArrived = items.find(
-          (item) => !seenIdsRef.current!.has(item.id) && item.type === "NEW_REGISTRATION"
-        );
+        const newlyArrived = items.find((item) => !seenIdsRef.current!.has(item.id));
         if (newlyArrived) {
-          const studentName = newlyArrived.payloadJson?.studentName ?? newlyArrived.body;
-          setToastText(`New registration: ${studentName}`);
+          const toastLabel =
+            newlyArrived.type === "NEW_REGISTRATION"
+              ? `New registration: ${newlyArrived.payloadJson?.studentName ?? newlyArrived.body}`
+              : newlyArrived.title;
+          setToastText(toastLabel);
           setTimeout(() => setToastText(null), 5000);
         }
       }
@@ -181,9 +205,10 @@ export function AdminShell({
       setDemoMode(nextDemoMode);
       setHealthOk(nextHealthOk);
       setIstTime(nextIstTime);
-      setPollState("live");
+      const effectivePollState = realtimeStatus === "live" ? "live" : "reconnecting";
+      setPollState(effectivePollState);
       emitStatus({
-        pollState: "live",
+        pollState: effectivePollState,
         healthOk: nextHealthOk,
         istTime: nextIstTime,
         demoMode: nextDemoMode,
@@ -201,7 +226,56 @@ export function AdminShell({
         demoMode,
       });
     }
-  }, [demoMode, emitStatus, healthOk, istTime, router]);
+  }, [demoMode, emitStatus, healthOk, istTime, realtimeStatus, router]);
+
+  useRealtimeEvent(
+    [
+      "notification.created",
+      "notification.read",
+      "student.registered",
+      "student.email_verified",
+      "student.reapplied",
+      "student.approved",
+      "student.rejected",
+      "student.rejection_reversed",
+      "student.suspended",
+      "student.unsuspended",
+      "complaint.submitted",
+      "complaint.updated",
+      "meal.cancelled",
+      "meal.uncancelled",
+      "meal.closed",
+      "meal.reopened",
+      "guest.booked",
+      "guest.served",
+      "qr.served",
+      "subscription.updated",
+      "refund.paid",
+    ],
+    () => {
+      void pollNotifications();
+    }
+  );
+
+  useRealtimeResync(() => {
+    void pollNotifications();
+  });
+
+  useEffect(() => {
+    const mappedState: AdminRuntimeStatus["pollState"] =
+      realtimeStatus === "live"
+        ? "live"
+        : realtimeStatus === "connecting"
+          ? "checking"
+          : "reconnecting";
+    setPollState(mappedState);
+    emitStatus({
+      pollState: mappedState,
+      healthOk,
+      istTime,
+      demoMode,
+    });
+  }, [demoMode, emitStatus, healthOk, istTime, realtimeStatus]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -212,7 +286,8 @@ export function AdminShell({
   }, [pendingApprovalsCount]);
 
   useEffect(() => {
-    const intervalMs = resolveAdminPollMs(demoMode);
+    const baseMs = resolveAdminPollMs(demoMode);
+    const intervalMs = realtimeStatus === "live" ? Math.max(baseMs, 30_000) : baseMs;
     let timer: ReturnType<typeof setInterval> | null = null;
 
     const startPolling = () => {
@@ -262,7 +337,7 @@ export function AdminShell({
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onFocus);
     };
-  }, [demoMode, pollNotifications]);
+  }, [demoMode, pollNotifications, realtimeStatus]);
 
   useEffect(() => {
     if (!bellOpen) return;
@@ -308,8 +383,18 @@ export function AdminShell({
       );
       setUnreadCount((c) => Math.max(0, c - 1));
     }
+    if (item.payloadJson?.href) {
+      router.push(item.payloadJson.href);
+      return;
+    }
     const profileId = item.payloadJson?.studentProfileId;
-    if (profileId) {
+    if (item.type === "NEW_COMPLAINT") {
+      router.push("/admin/complaints");
+    } else if (item.type === "MEAL_CANCELLED" || item.type === "GUEST_BOOKED") {
+      router.push("/admin/counts");
+    } else if (item.type === "RENEWAL_REQUESTED") {
+      router.push("/admin/students");
+    } else if (profileId) {
       router.push(`/admin?highlight=${encodeURIComponent(profileId)}#approval-queue`);
     } else {
       router.push("/admin#approval-queue");
@@ -317,6 +402,12 @@ export function AdminShell({
   };
 
   const handleLogout = async () => {
+    disconnect();
+    seenIdsRef.current = null;
+    prevPendingRef.current = null;
+    setNotifications([]);
+    setUnreadCount(0);
+    setPendingApprovalsCount(0);
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
   };
@@ -557,13 +648,14 @@ export function AdminShell({
             </div>
 
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-light-success-container px-2.5 py-1 text-[11px] font-semibold text-light-on-success-container">
-                <span className="relative flex h-2 w-2 items-center justify-center">
-                  <span className="animate-live-ring motion-reduce:animate-none absolute inline-flex h-full w-full rounded-full bg-light-success" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
-                </span>
-                Live
-              </span>
+              <ConnectionStatusPill
+                status={realtimeStatus}
+                labelSuffix={istTime ? istTime : undefined}
+                onSyncClick={() => {
+                  void syncNow();
+                  void pollNotifications();
+                }}
+              />
 
               {/* Notification Bell & Dropdown */}
               <div ref={bellRef} className="relative">
@@ -626,6 +718,9 @@ export function AdminShell({
                               </div>
                               <p className="mt-0.5 text-xs text-light-on-surface-variant">
                                 {item.body}
+                              </p>
+                              <p className="mt-1 text-[10px] text-light-on-surface-variant tabular-nums">
+                                {formatIstDateTime(new Date(item.createdAt))}
                               </p>
                             </button>
                           </li>

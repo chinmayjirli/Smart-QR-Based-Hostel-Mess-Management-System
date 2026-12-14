@@ -20,6 +20,10 @@ vi.mock("@/repositories/audit-log.repository", () => ({
   },
 }));
 
+vi.mock("@/services/realtime.service", () => ({
+  commitAndEmitRealtimeEvents: vi.fn(async () => []),
+}));
+
 import { updateMealSettings, updatePlan } from "../settings.service";
 
 describe("settings.service", () => {

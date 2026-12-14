@@ -12,6 +12,7 @@ import {
   YAxis,
 } from "recharts";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -150,6 +151,22 @@ export default function AdminReportsPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "qr.served",
+          "qr.scan_recorded",
+          "guest.booked",
+          "guest.served",
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "meal.reopened",
+          "rating.submitted",
+          "refund.paid",
+        ]}
+        onEvent={() => void load()}
+        onResync={() => void load()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>

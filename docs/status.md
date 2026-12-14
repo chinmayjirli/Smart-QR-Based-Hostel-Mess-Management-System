@@ -1,7 +1,7 @@
 # MessMate — Project Status
 
 **Branch:** `main`
-**Database Schema:** Migrations `0001_init` through `0008_scan_events_and_gate_name` applied.
+**Database Schema:** Migrations `0001_init` through `0009_realtime_outbox_and_complaint_status` applied.
 
 ## Completed Milestones
 
@@ -29,3 +29,7 @@
 
 6. **Live Webcam Gate QR Scanner (`/admin/scanner`)**:
    - Upgraded `/admin/scanner` to live webcam scanning via `@yudiel/react-qr-scanner` (`next/dynamic` `ssr: false`), self-hosted `/wasm/zxing_reader.wasm`, route-scoped `Permissions-Policy: camera=(self)` solely on `/admin/scanner`, friendly browser/Windows camera recovery guides, strict track teardown, audio/vibration cues, DB-backed `Verified`/`Rejected`/`Pass Rate` and latest-20 `Recent Gate Scans` from immutable `scan_events` (`POST /api/admin/scan`, `120/min/admin` rate limit, `EXPIRED_CODE` screenshot distinction), and non-production `DEMO_MODE` walkthrough helpers (`Demo Gate Time`, `Reset today's scans`, `Scan from image`). See `docs/scanner-guide.md`.
+
+7. **Full-App Real-Time Student <-> Admin Synchronization**:
+   - Implemented transactional PostgreSQL outbox (`realtime_events`), server-authorized SSE stream (`GET /api/realtime/stream`), JSON missed-event sync (`GET /api/realtime/sync`), and shared `RealtimeProvider` + `ConnectionStatusPill` across `StudentShell`, `AdminShell`, `/pending`, `/dashboard`, `/menu`, `/meals`, `/qr`, `/guests`, `/complaints`, `/notifications`, `/admin`, `/admin/counts`, `/admin/menu`, `/admin/students`, `/admin/refunds`, `/admin/complaints`, `/admin/reports`, and `/admin/scanner`.
+   - Added student complaint status tracking (`OPEN`, `IN_REVIEW`, `RESOLVED`) and admin responses (`POST /api/admin/complaints/[id]/status`, `GET /api/student/complaints`), admin meal reopening (`POST /api/admin/menu/reopen-meal`), and clickable IST notification bell dropdowns across both portals. See `docs/realtime-architecture.md`.

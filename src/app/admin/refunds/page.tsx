@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { RefundStatus } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,19 @@ export default function AdminRefundsPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "refund.paid",
+          "subscription.updated",
+          "student.approved",
+          "student.suspended",
+        ]}
+        onEvent={() => void load()}
+        onResync={() => void load()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-4">
           <div>

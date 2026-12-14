@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType, PaymentMode } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import {
   DemoScannerHelpers,
   type DemoMealOverrideOption,
@@ -375,6 +376,18 @@ export default function AdminScannerPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "qr.scan_recorded",
+          "qr.served",
+          "guest.served",
+          "meal.closed",
+          "meal.reopened",
+          "settings.updated",
+        ]}
+        onEvent={() => void refreshSummary()}
+        onResync={() => void refreshSummary()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-4">
           <div>

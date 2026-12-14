@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { MealType } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -56,6 +57,23 @@ export default function AdminCountsPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "meal.reopened",
+          "guest.booked",
+          "guest.served",
+          "qr.served",
+          "student.approved",
+          "student.suspended",
+          "student.unsuspended",
+          "subscription.updated",
+        ]}
+        onEvent={() => void load()}
+        onResync={() => void load()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>

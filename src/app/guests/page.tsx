@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { MealType, PaymentMode } from "@prisma/client";
 import QRCode from "qrcode";
 import { StudentShell } from "@/components/layout/student-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -70,6 +71,24 @@ export default function StudentGuestsPage() {
 
   return (
     <StudentShell approved>
+      <RealtimeBridge
+        events={[
+          "guest.booked",
+          "guest.served",
+          "meal.closed",
+          "meal.reopened",
+          "settings.updated",
+          "student.suspended",
+        ]}
+        onEvent={(evt) => {
+          if (evt.eventType === "student.suspended") {
+            window.location.assign("/pending");
+            return;
+          }
+          void loadBookings();
+        }}
+        onResync={() => void loadBookings()}
+      />
       <div className="space-y-6">
         <Card>
           <CardHeader>

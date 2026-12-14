@@ -28,6 +28,7 @@ export async function resetDemoDatabase(
       "menu_items",
       "recipes_cache",
       "audit_log",
+      "realtime_events",
       "subscriptions",
       "student_profiles"
     RESTART IDENTITY CASCADE;

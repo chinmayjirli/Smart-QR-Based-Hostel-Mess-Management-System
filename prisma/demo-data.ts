@@ -6,7 +6,6 @@ export type DemoStudentBucket =
   | "PENDING_OLD"
   | "PENDING_RECENT"
   | "REJECTED"
-  | "SUSPENDED"
   | "EXPIRED"
   | "GRACE"
   | "ACTIVE_EXPIRING"
@@ -27,87 +26,101 @@ export interface DemoStudentSpec {
   reason?: string;
 }
 
+// 50 realistic fictional Indian students:
+// - 0..34  (35): APPROVED (23 active, 4 active expiring <=5d, 4 in grace, 4 expired past grace)
+// - 35..44 (10): PENDING (3 >24h old, 7 recent)
+// - 45..49  (5): REJECTED (with explicit reasons)
 const STUDENT_NAMES: Array<[string, string]> = [
-  ["Aarav", "Kulkarni"], // 0 PENDING_OLD
-  ["Diya", "Deshmukh"], // 1 PENDING_RECENT
-  ["Rohan", "Patil"], // 2 PENDING_RECENT
-  ["Ananya", "Hegde"], // 3 REJECTED
-  ["Karthik", "Joshi"], // 4 REJECTED
-  ["Sneha", "Bhat"], // 5 SUSPENDED
-  ["Vikram", "Rao"], // 6 SUSPENDED
-  ["Pooja", "Nadkarni"], // 7 EXPIRED
-  ["Pranav", "Shetty"], // 8 EXPIRED
-  ["Meera", "Gowda"], // 9 EXPIRED
-  ["Siddharth", "Kamath"], // 10 EXPIRED
-  ["Niharika", "Pai"], // 11 GRACE
-  ["Aditya", "Nambiar"], // 12 GRACE
-  ["Tanvi", "Kamat"], // 13 GRACE
-  ["Nikhil", "Verma"], // 14 GRACE
-  ["Shruti", "Menon"], // 15 GRACE
-  ["Harish", "Reddy"], // 16 ACTIVE_EXPIRING
-  ["Kavya", "Shenoy"], // 17 ACTIVE_EXPIRING
-  ["Arjun", "Iyer"], // 18 ACTIVE_EXPIRING
-  ["Bhavana", "Desai"], // 19 ACTIVE_EXPIRING
-  ["Chetan", "Angadi"], // 20 ACTIVE_EXPIRING
-  ["Divya", "Hiremath"], // 21 ACTIVE_EXPIRING
-  ["Eshwar", "Chavan"], // 22 ACTIVE (MONTHLY)
-  ["Gauri", "Pawar"], // 23 ACTIVE (MONTHLY)
-  ["Ishaan", "Malik"], // 24 ACTIVE (MONTHLY)
-  ["Janhavi", "Shinde"], // 25 ACTIVE (MONTHLY)
-  ["Kiran", "Belgaum"], // 26 ACTIVE (MONTHLY)
-  ["Lakshmi", "Upadhyay"], // 27 ACTIVE (SEMESTER)
-  ["Manoj", "Savadi"], // 28 ACTIVE (SEMESTER)
-  ["Nandini", "Mathad"], // 29 ACTIVE (SEMESTER)
-  ["Omkar", "Biradar"], // 30 ACTIVE (SEMESTER)
-  ["Pallavi", "Kamble"], // 31 ACTIVE (SEMESTER)
-  ["Raghav", "Shet"], // 32 ACTIVE (SEMESTER)
-  ["Sahana", "Murthy"], // 33 ACTIVE (SEMESTER)
-  ["Tejas", "Karanth"], // 34 ACTIVE (SEMESTER)
-  ["Uday", "Pujari"], // 35 ACTIVE (SEMESTER)
-  ["Vaishnavi", "Tatti"], // 36 ACTIVE (SEMESTER)
-  ["Yash", "Bagalkot"], // 37 ACTIVE (SEMESTER)
-  ["Zoya", "Mulla"], // 38 ACTIVE (SEMESTER)
-  ["Abhishek", "Halemani"], // 39 ACTIVE (SEMESTER)
-  ["Chaitra", "Hugar"], // 40 ACTIVE (SEMESTER)
-  ["Darshan", "Meti"], // 41 ACTIVE (SEMESTER)
-  ["Fathima", "Kazi"], // 42 ACTIVE (SEMESTER)
-  ["Ganesh", "Kori"], // 43 ACTIVE (SEMESTER)
-  ["Hema", "Yadav"], // 44 ACTIVE (SEMESTER)
-  ["Keshav", "Pattar"], // 45 ACTIVE (YEAR)
-  ["Madhuri", "Naik"], // 46 ACTIVE (YEAR)
-  ["Naveen", "Badiger"], // 47 ACTIVE (YEAR)
-  ["Priya", "Jadhav"], // 48 ACTIVE (YEAR)
-  ["Suresh", "Kulkarni"], // 49 ACTIVE (YEAR)
+  // 0..4: ACTIVE YEAR (5)
+  ["Aarav", "Patil"], // 0 - 2BA23CS001 (matches prompt example)
+  ["Lakshmi", "Upadhyay"], // 1
+  ["Madhuri", "Naik"], // 2
+  ["Naveen", "Badiger"], // 3
+  ["Suresh", "Kulkarni"], // 4
+  // 5..17: ACTIVE SEMESTER (13)
+  ["Manoj", "Savadi"], // 5
+  ["Nandini", "Mathad"], // 6
+  ["Omkar", "Biradar"], // 7
+  ["Pallavi", "Kamble"], // 8
+  ["Raghav", "Shet"], // 9
+  ["Sahana", "Murthy"], // 10
+  ["Tejas", "Karanth"], // 11
+  ["Uday", "Pujari"], // 12
+  ["Vaishnavi", "Tatti"], // 13
+  ["Yash", "Bagalkot"], // 14
+  ["Zoya", "Mulla"], // 15
+  ["Abhishek", "Halemani"], // 16
+  ["Chaitra", "Hugar"], // 17
+  // 18..22: ACTIVE MONTHLY (5)
+  ["Darshan", "Meti"], // 18
+  ["Eshwar", "Chavan"], // 19
+  ["Gauri", "Pawar"], // 20
+  ["Ishaan", "Malik"], // 21
+  ["Janhavi", "Shinde"], // 22
+  // 23..26: ACTIVE_EXPIRING within 5 days MONTHLY (4)
+  ["Harish", "Reddy"], // 23
+  ["Kavya", "Shenoy"], // 24
+  ["Arjun", "Iyer"], // 25
+  ["Bhavana", "Desai"], // 26
+  // 27..30: GRACE MONTHLY (4)
+  ["Niharika", "Pai"], // 27
+  ["Aditya", "Nambiar"], // 28
+  ["Tanvi", "Kamat"], // 29
+  ["Nikhil", "Verma"], // 30
+  // 31..34: EXPIRED past grace MONTHLY (4)
+  ["Pooja", "Nadkarni"], // 31
+  ["Pranav", "Shetty"], // 32
+  ["Meera", "Gowda"], // 33
+  ["Siddharth", "Kamath"], // 34
+  // 35..37: PENDING_OLD >24h (3)
+  ["Diya", "Deshmukh"], // 35
+  ["Rohan", "Joshi"], // 36
+  ["Sneha", "Bhat"], // 37
+  // 38..44: PENDING_RECENT (7)
+  ["Vikram", "Rao"], // 38
+  ["Fathima", "Kazi"], // 39
+  ["Ganesh", "Kori"], // 40
+  ["Hema", "Yadav"], // 41
+  ["Keshav", "Pattar"], // 42
+  ["Priya", "Jadhav"], // 43
+  ["Shruti", "Menon"], // 44
+  // 45..49: REJECTED (5)
+  ["Ananya", "Hegde"], // 45
+  ["Karthik", "Angadi"], // 46
+  ["Chetan", "Hiremath"], // 47
+  ["Divya", "Belgaum"], // 48
+  ["Kiran", "Choudhary"], // 49
 ];
 
-const YEARS = ["22", "23", "24", "25"] as const;
+const YEARS = ["23", "24", "25", "22"] as const;
 const BRANCHES = ["CS", "EC", "ME", "CV", "EE", "IS", "AI"] as const;
 const BLOCKS = ["A", "B", "C", "D"] as const;
-const PHONE_PREFIXES = ["9", "8", "7", "6"] as const;
+
+const REJECTION_REASONS = [
+  "Payment not received by mess office",
+  "Uploaded photo unclear — please re-apply with a clear front-facing photo",
+  "Hostel room allotment could not be verified with warden list",
+  "Duplicate UPI reference number submitted — please re-apply",
+  "Incorrect USN entered during registration — verify ID card and resubmit",
+] as const;
 
 export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last], i) => {
-  const year = YEARS[i % YEARS.length]!;
-  const branch = BRANCHES[i % BRANCHES.length]!;
+  const year = i === 0 ? "23" : YEARS[i % YEARS.length]!;
+  const branch = i === 0 ? "CS" : BRANCHES[i % BRANCHES.length]!;
   const roll = String(i + 1).padStart(3, "0");
   const usn = `2BA${year}${branch}${roll}`;
 
   const block = BLOCKS[i % BLOCKS.length]!;
   const floor = (i % 4) + 1;
   const roomNum = String((i % 20) + 1).padStart(2, "0");
-  const room = `${block}-${floor}${roomNum}`; // e.g. A-101 .. D-420
+  const room = `${block}-${floor}${roomNum}`;
 
-  const prefix = PHONE_PREFIXES[i % PHONE_PREFIXES.length]!;
-  const phone = `${prefix}0123${String(40000 + i).slice(-5)}`;
-  const email = `${first.toLowerCase()}.${last.toLowerCase()}${i === 49 ? "2" : ""}@students.example.com`;
+  // Strictly synthetic non-dialable fictional test numbers: 9000000001 .. 9000000050
+  const phone = `9${String(i + 1).padStart(9, "0")}`;
+  const email = `${first.toLowerCase()}.${last.toLowerCase()}@example.com`;
   const name = `${first} ${last}`;
 
-  if (i === 0) {
-    return { index: i, name, email, usn, room, phone, bucket: "PENDING_OLD" };
-  }
-  if (i <= 2) {
-    return { index: i, name, email, usn, room, phone, bucket: "PENDING_RECENT" };
-  }
-  if (i === 3) {
+  if (i <= 4) {
     return {
       index: i,
       name,
@@ -115,11 +128,12 @@ export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last]
       usn,
       room,
       phone,
-      bucket: "REJECTED",
-      reason: "Payment not received",
+      bucket: "ACTIVE",
+      planType: PlanType.YEAR,
+      targetStartOffsetDays: -(90 + i * 10),
     };
   }
-  if (i === 4) {
+  if (i <= 17) {
     return {
       index: i,
       name,
@@ -127,11 +141,12 @@ export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last]
       usn,
       room,
       phone,
-      bucket: "REJECTED",
-      reason: "Photo unclear, please re-apply",
+      bucket: "ACTIVE",
+      planType: PlanType.SEMESTER,
+      targetStartOffsetDays: -(45 + (i - 5) * 3),
     };
   }
-  if (i === 5 || i === 6) {
+  if (i <= 22) {
     return {
       index: i,
       name,
@@ -139,14 +154,40 @@ export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last]
       usn,
       room,
       phone,
-      bucket: "SUSPENDED",
+      bucket: "ACTIVE",
       planType: PlanType.MONTHLY,
-      targetStartOffsetDays: i === 5 ? -26 : -24,
-      reason:
-        i === 5 ? "Repeated dining hall rule violation" : "Pending disciplinary committee review",
+      targetStartOffsetDays: -(20 - (i - 18) * 3),
     };
   }
-  if (i >= 7 && i <= 10) {
+  if (i <= 26) {
+    const expOffsets = [1, 2, 3, 5];
+    return {
+      index: i,
+      name,
+      email,
+      usn,
+      room,
+      phone,
+      bucket: "ACTIVE_EXPIRING",
+      planType: PlanType.MONTHLY,
+      targetEndOffsetDays: expOffsets[i - 23],
+    };
+  }
+  if (i <= 30) {
+    const graceEndOffsets = [-1, -2, -3, -4];
+    return {
+      index: i,
+      name,
+      email,
+      usn,
+      room,
+      phone,
+      bucket: "GRACE",
+      planType: PlanType.MONTHLY,
+      targetEndOffsetDays: graceEndOffsets[i - 27],
+    };
+  }
+  if (i <= 34) {
     const endOffsets = [-7, -8, -10, -12];
     return {
       index: i,
@@ -157,62 +198,14 @@ export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last]
       phone,
       bucket: "EXPIRED",
       planType: PlanType.MONTHLY,
-      targetEndOffsetDays: endOffsets[i - 7],
+      targetEndOffsetDays: endOffsets[i - 31],
     };
   }
-  if (i >= 11 && i <= 15) {
-    const graceEndOffsets = [-1, -2, -3, -4, -5];
-    return {
-      index: i,
-      name,
-      email,
-      usn,
-      room,
-      phone,
-      bucket: "GRACE",
-      planType: PlanType.MONTHLY,
-      targetEndOffsetDays: graceEndOffsets[i - 11],
-    };
+  if (i <= 37) {
+    return { index: i, name, email, usn, room, phone, bucket: "PENDING_OLD" };
   }
-  if (i >= 16 && i <= 21) {
-    const expOffsets = [1, 2, 3, 4, 5, 5];
-    return {
-      index: i,
-      name,
-      email,
-      usn,
-      room,
-      phone,
-      bucket: "ACTIVE_EXPIRING",
-      planType: PlanType.MONTHLY,
-      targetEndOffsetDays: expOffsets[i - 16],
-    };
-  }
-  if (i >= 22 && i <= 26) {
-    return {
-      index: i,
-      name,
-      email,
-      usn,
-      room,
-      phone,
-      bucket: "ACTIVE",
-      planType: PlanType.MONTHLY,
-      targetStartOffsetDays: -(20 - (i - 22) * 3),
-    };
-  }
-  if (i >= 27 && i <= 44) {
-    return {
-      index: i,
-      name,
-      email,
-      usn,
-      room,
-      phone,
-      bucket: "ACTIVE",
-      planType: PlanType.SEMESTER,
-      targetStartOffsetDays: -(45 + (i - 27) * 4),
-    };
+  if (i <= 44) {
+    return { index: i, name, email, usn, room, phone, bucket: "PENDING_RECENT" };
   }
   return {
     index: i,
@@ -221,9 +214,8 @@ export const DEMO_STUDENTS: DemoStudentSpec[] = STUDENT_NAMES.map(([first, last]
     usn,
     room,
     phone,
-    bucket: "ACTIVE",
-    planType: PlanType.YEAR,
-    targetStartOffsetDays: -(90 + (i - 45) * 10),
+    bucket: "REJECTED",
+    reason: REJECTION_REASONS[i - 45]!,
   };
 });
 

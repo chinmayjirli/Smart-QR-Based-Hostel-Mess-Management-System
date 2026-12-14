@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { MealType } from "@prisma/client";
+import { AnimatePresence, motion } from "motion/react";
 import { StudentShell } from "@/components/layout/student-shell";
+import { MM_EASE } from "@/components/motion/student-motion";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { formatInr } from "@/lib/money/paise";
 import { addIstDays, formatIstDateTime, toIstDateString } from "@/lib/time/ist";
@@ -289,6 +292,29 @@ export default function StudentMealsPage() {
       mobileBg="/images/cancel-mobile-bg.png"
       desktopBg="/images/cancel-desktop-bg.png"
     >
+      <RealtimeBridge
+        events={[
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "meal.reopened",
+          "menu.daily_updated",
+          "menu.template_updated",
+          "menu.cycle_updated",
+          "qr.served",
+          "refund.paid",
+          "subscription.updated",
+          "student.suspended",
+        ]}
+        onEvent={(evt) => {
+          if (evt.eventType === "student.suspended") {
+            window.location.assign("/pending");
+            return;
+          }
+          void loadData();
+        }}
+        onResync={() => void loadData()}
+      />
       <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
         {/* Hero Header */}
         <section className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-md animate-surface-enter">
@@ -606,15 +632,26 @@ export default function StudentMealsPage() {
         </section>
 
         {/* Stitch Calendar Popup Modal */}
-        {calendarOpen && (
-          <div
-            id="calendar-modal"
-            className="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg bg-charcoal/40"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="cal-modal-title"
-          >
-            <div className="w-full max-w-md bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto">
+        <AnimatePresence>
+          {calendarOpen && (
+            <motion.div
+              id="calendar-modal"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18, ease: MM_EASE }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-gutter-lg bg-charcoal/40"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="cal-modal-title"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95, y: 10 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.96, y: 8 }}
+                transition={{ duration: 0.22, ease: MM_EASE }}
+                className="w-full max-w-md bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg shadow-lg flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto"
+              >
               <div className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-sm">
                 <div className="flex flex-col">
                   <h2
@@ -872,9 +909,10 @@ export default function StudentMealsPage() {
                   </span>
                 </button>
               </div>
-            </div>
-          </div>
-        )}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </StudentShell>
   );

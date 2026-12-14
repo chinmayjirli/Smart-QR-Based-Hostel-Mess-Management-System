@@ -362,28 +362,35 @@ export async function getSpecialReports(
 export async function getAdminDashboardSummary(now: Date = new Date()) {
   const todayIst = toIstDateString(now);
 
-  const [pendingProfiles, approvedProfiles, unreadComplaintsCount, todayCounts] = await Promise.all(
-    [
-      prisma.studentProfile.findMany({
-        where: { approvalStatus: ApprovalStatus.PENDING },
-        include: { user: { select: { name: true, email: true } } },
-        orderBy: { submittedAt: "asc" },
-      }),
-      prisma.studentProfile.findMany({
-        where: { approvalStatus: ApprovalStatus.APPROVED },
-        include: {
-          user: { select: { name: true } },
-          subscriptions: { where: { status: SubscriptionStatus.ACTIVE } },
-        },
-      }),
-      prisma.complaint.count({ where: { isReadByAdmin: false } }),
-      Promise.all([
-        getMealCountsAndEnsureSnapshot(todayIst, MealType.BREAKFAST, now),
-        getMealCountsAndEnsureSnapshot(todayIst, MealType.LUNCH, now),
-        getMealCountsAndEnsureSnapshot(todayIst, MealType.DINNER, now),
-      ]),
-    ]
-  );
+  const [
+    pendingProfiles,
+    approvedProfiles,
+    rejectedStudentsCount,
+    suspendedStudentsCount,
+    unreadComplaintsCount,
+    todayCounts,
+  ] = await Promise.all([
+    prisma.studentProfile.findMany({
+      where: { approvalStatus: ApprovalStatus.PENDING },
+      include: { user: { select: { name: true, email: true } } },
+      orderBy: { submittedAt: "asc" },
+    }),
+    prisma.studentProfile.findMany({
+      where: { approvalStatus: ApprovalStatus.APPROVED },
+      include: {
+        user: { select: { name: true } },
+        subscriptions: { where: { status: SubscriptionStatus.ACTIVE } },
+      },
+    }),
+    prisma.studentProfile.count({ where: { approvalStatus: ApprovalStatus.REJECTED } }),
+    prisma.studentProfile.count({ where: { approvalStatus: ApprovalStatus.SUSPENDED } }),
+    prisma.complaint.count({ where: { isReadByAdmin: false } }),
+    Promise.all([
+      getMealCountsAndEnsureSnapshot(todayIst, MealType.BREAKFAST, now),
+      getMealCountsAndEnsureSnapshot(todayIst, MealType.LUNCH, now),
+      getMealCountsAndEnsureSnapshot(todayIst, MealType.DINNER, now),
+    ]),
+  ]);
 
   const pendingOver24hCount = pendingProfiles.filter((p) =>
     isPendingOver24Hours(p.submittedAt, now)
@@ -420,8 +427,18 @@ export async function getAdminDashboardSummary(now: Date = new Date()) {
       (x.daysUntilEnd !== null && x.daysUntilEnd <= 5)
   );
 
+  const totalStudentsCount =
+    pendingProfiles.length +
+    approvedProfiles.length +
+    rejectedStudentsCount +
+    suspendedStudentsCount;
+
   return {
     todayIst,
+    totalStudentsCount,
+    approvedStudentsCount: approvedProfiles.length,
+    rejectedStudentsCount,
+    suspendedStudentsCount,
     pendingApprovalsCount: pendingProfiles.length,
     pendingOver24hCount,
     unreadComplaintsCount,

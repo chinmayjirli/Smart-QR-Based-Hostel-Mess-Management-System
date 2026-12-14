@@ -16,11 +16,13 @@ import {
   getMealWindowUtc,
   toIstDateString,
 } from "@/lib/time/ist";
+import { adminChannel, studentChannel } from "@/lib/realtime/types";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { planRepository } from "@/repositories/plan.repository";
 import { settingsRepository } from "@/repositories/settings.repository";
 import { calculatePlanEndDate } from "@/services/approval.service";
-import { sendNotification } from "@/services/notification.service";
+import { createAdminNotificationsInTx, sendNotification } from "@/services/notification.service";
+import { dispatchCommittedRealtimeEvents, recordRealtimeEventsInTx } from "@/services/realtime.service";
 
 export type PlanLifecycleState = "NONE" | "ACTIVE" | "GRACE" | "EXPIRED";
 
@@ -245,26 +247,61 @@ export async function evaluateAndNotifyStudentLifecycle(
 }
 
 export async function requestStudentRenewal(userId: string, ipAddress: string) {
-  const profile = await prisma.studentProfile.findUnique({ where: { userId } });
-  if (!profile) throw new NotFoundError("Student profile not found.");
-  if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
-    throw new BadRequestError("Only approved students can request plan renewal.");
-  }
+  const { updated, events } = await prisma.$transaction(async (tx) => {
+    const profile = await tx.studentProfile.findUnique({
+      where: { userId },
+      include: { user: { select: { name: true } } },
+    });
+    if (!profile) throw new NotFoundError("Student profile not found.");
+    if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
+      throw new BadRequestError("Only approved students can request plan renewal.");
+    }
 
-  const updated = await prisma.studentProfile.update({
-    where: { id: profile.id },
-    data: { renewalRequestedAt: new Date() },
+    const saved = await tx.studentProfile.update({
+      where: { id: profile.id },
+      data: { renewalRequestedAt: new Date() },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: userId,
+        actorRole: Role.STUDENT,
+        action: "RENEWAL_REQUESTED",
+        targetType: "StudentProfile",
+        targetId: profile.id,
+        ipAddress,
+      },
+      tx
+    );
+
+    const adminNotifEvents = await createAdminNotificationsInTx(tx, {
+      type: "RENEWAL_REQUESTED",
+      title: "Renewal Requested",
+      body: `${profile.user.name} (${profile.messId ?? profile.usn ?? "Student"}) requested plan renewal.`,
+      payloadJson: { studentProfileId: profile.id, messId: profile.messId },
+    });
+
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "subscription.updated",
+        entityType: "StudentProfile",
+        entityId: profile.id,
+        payload: { action: "RENEWAL_REQUESTED", profileId: profile.id, messId: profile.messId },
+      },
+      {
+        channel: studentChannel(userId),
+        eventType: "subscription.updated",
+        entityType: "StudentProfile",
+        entityId: profile.id,
+        payload: { action: "RENEWAL_REQUESTED" },
+      },
+    ]);
+
+    return { updated: saved, events: [...adminNotifEvents, ...outbox] };
   });
 
-  await auditLogRepository.insert({
-    actorId: userId,
-    actorRole: Role.STUDENT,
-    action: "RENEWAL_REQUESTED",
-    targetType: "StudentProfile",
-    targetId: profile.id,
-    ipAddress,
-  });
-
+  dispatchCommittedRealtimeEvents(events);
   return updated;
 }
 
@@ -281,7 +318,7 @@ export async function renewStudentSubscription(input: {
   const now = input.now ?? new Date();
   const todayIst = toIstDateString(now);
 
-  return prisma.$transaction(async (tx) => {
+  const { created, events } = await prisma.$transaction(async (tx) => {
     const profile = await tx.studentProfile.findUnique({
       where: { id: input.studentProfileId },
       include: {
@@ -320,7 +357,7 @@ export async function renewStudentSubscription(input: {
       });
     }
 
-    const created = await tx.subscription.create({
+    const saved = await tx.subscription.create({
       data: {
         studentId: profile.id,
         planId: plan.id,
@@ -340,29 +377,77 @@ export async function renewStudentSubscription(input: {
       data: { renewalRequestedAt: null },
     });
 
+    const notif = await tx.notification.create({
+      data: {
+        userId: profile.userId,
+        type: "SUBSCRIPTION_RENEWED",
+        title: "Subscription Renewed",
+        body: `Your ${saved.planType} mess plan has been renewed (${saved.startDate} to ${saved.endDate}).`,
+        payloadJson: { subscriptionId: saved.id, planType: saved.planType },
+        channel: "IN_APP",
+      },
+    });
+
     await auditLogRepository.insert(
       {
         actorId: input.adminUserId,
         actorRole: Role.ADMIN,
         action: "SUBSCRIPTION_RENEWED",
         targetType: "Subscription",
-        targetId: created.id,
+        targetId: saved.id,
         beforeJson: currentSub
           ? { previousSubId: currentSub.id, previousEndDate: currentSub.endDate }
           : null,
         afterJson: {
-          planType: created.planType,
-          startDate: created.startDate,
-          endDate: created.endDate,
-          amountPaidPaise: created.amountPaidPaise,
+          planType: saved.planType,
+          startDate: saved.startDate,
+          endDate: saved.endDate,
+          amountPaidPaise: saved.amountPaidPaise,
         },
         ipAddress: input.ipAddress,
       },
       tx
     );
 
-    return created;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(profile.userId),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: saved.id,
+        payload: {
+          action: "RENEWED",
+          planType: saved.planType,
+          startDate: saved.startDate,
+          endDate: saved.endDate,
+        },
+      },
+      {
+        channel: studentChannel(profile.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "SUBSCRIPTION_RENEWED",
+          title: notif.title,
+          body: notif.body,
+        },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: saved.id,
+        payload: { action: "RENEWED", profileId: profile.id, planType: saved.planType },
+      },
+    ]);
+
+    return { created: saved, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return created;
 }
 
 export function canBypassCutoffForDemo(): boolean {

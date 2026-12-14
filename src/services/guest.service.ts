@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
 import { generateOpaqueToken } from "@/lib/security/crypto";
+import { adminChannel, studentChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
@@ -12,6 +13,8 @@ import {
   getMealScheduleForDate,
   selectEffectiveSubscription,
 } from "@/services/lifecycle.service";
+import { createAdminNotificationsInTx } from "@/services/notification.service";
+import { dispatchCommittedRealtimeEvents, recordRealtimeEventsInTx } from "@/services/realtime.service";
 
 export async function prebookGuestsForStudent(input: {
   userId: string;
@@ -32,7 +35,10 @@ export async function prebookGuestsForStudent(input: {
 
   const profile = await prisma.studentProfile.findUnique({
     where: { userId: input.userId },
-    include: { subscriptions: { where: { status: SubscriptionStatus.ACTIVE } } },
+    include: {
+      user: { select: { name: true } },
+      subscriptions: { where: { status: SubscriptionStatus.ACTIVE } },
+    },
   });
   if (!profile || profile.approvalStatus !== ApprovalStatus.APPROVED) {
     throw new ForbiddenError("Only approved students can pre-book guests.");
@@ -77,38 +83,83 @@ export async function prebookGuestsForStudent(input: {
   const qrSecret = generateOpaqueToken(24);
   const amountPaise = input.guestCount * schedule.guestMealFeePaise;
 
-  const created = await prisma.guest.create({
-    data: {
-      hostStudentId: profile.id,
-      mealDate: input.mealDate,
-      mealType: input.mealType,
-      guestCount: input.guestCount,
-      amountPaise,
-      paymentMode: input.paymentMode,
-      isWalkIn: false,
-      qrCodes,
-      qrSecret,
-      recordedById: input.userId,
+  const { created, events } = await prisma.$transaction(async (tx) => {
+    const row = await tx.guest.create({
+      data: {
+        hostStudentId: profile.id,
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+        guestCount: input.guestCount,
+        amountPaise,
+        paymentMode: input.paymentMode,
+        isWalkIn: false,
+        qrCodes,
+        qrSecret,
+        recordedById: input.userId,
+        createdAt: now,
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.userId,
+        actorRole: Role.STUDENT,
+        action: "GUEST_PREBOOKED",
+        targetType: "Guest",
+        targetId: row.id,
+        afterJson: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          guestCount: row.guestCount,
+          amountPaise: row.amountPaise,
+        },
+        ipAddress: input.ipAddress,
+        createdAt: now,
+      },
+      tx
+    );
+
+    const notifEvents = await createAdminNotificationsInTx(tx, {
+      type: "GUEST_BOOKED",
+      title: "Guest Meal Pre-Booked",
+      body: `${profile.user.name} booked ${row.guestCount} guest(s) for ${row.mealDate} ${row.mealType}.`,
+      payloadJson: { guestId: row.id, mealDate: row.mealDate, mealType: row.mealType },
       createdAt: now,
-    },
+    });
+
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "guest.booked",
+        entityType: "Guest",
+        entityId: row.id,
+        payload: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          guestCount: row.guestCount,
+          isWalkIn: false,
+        },
+        createdAt: now,
+      },
+      {
+        channel: studentChannel(input.userId),
+        eventType: "guest.booked",
+        entityType: "Guest",
+        entityId: row.id,
+        payload: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          guestCount: row.guestCount,
+          isWalkIn: false,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { created: row, events: [...notifEvents, ...outbox] };
   });
 
-  await auditLogRepository.insert({
-    actorId: input.userId,
-    actorRole: Role.STUDENT,
-    action: "GUEST_PREBOOKED",
-    targetType: "Guest",
-    targetId: created.id,
-    afterJson: {
-      mealDate: created.mealDate,
-      mealType: created.mealType,
-      guestCount: created.guestCount,
-      amountPaise: created.amountPaise,
-    },
-    ipAddress: input.ipAddress,
-    createdAt: now,
-  });
-
+  dispatchCommittedRealtimeEvents(events);
   return created;
 }
 
@@ -171,48 +222,92 @@ export async function recordWalkInGuest(input: {
   }
 
   let hostStudentId: string | null = null;
+  let hostUserId: string | null = null;
   if (input.hostMessId?.trim()) {
     const host = await prisma.studentProfile.findUnique({
       where: { messId: input.hostMessId.trim().toUpperCase() },
+      select: { id: true, userId: true },
     });
     if (!host) throw new NotFoundError("Host MESS ID not found.");
     hostStudentId = host.id;
+    hostUserId = host.userId;
   }
 
   const amountPaise = input.guestCount * schedule.guestMealFeePaise;
 
-  const created = await prisma.guest.create({
-    data: {
-      hostStudentId,
-      mealDate: input.mealDate,
-      mealType: input.mealType,
-      guestCount: input.guestCount,
-      amountPaise,
-      paymentMode: input.paymentMode,
-      isWalkIn: true,
-      qrCodes: [],
-      servedCount: input.guestCount,
-      recordedById: input.adminUserId,
-      createdAt: now,
-    },
+  const { created, events } = await prisma.$transaction(async (tx) => {
+    const row = await tx.guest.create({
+      data: {
+        hostStudentId,
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+        guestCount: input.guestCount,
+        amountPaise,
+        paymentMode: input.paymentMode,
+        isWalkIn: true,
+        qrCodes: [],
+        servedCount: input.guestCount,
+        recordedById: input.adminUserId,
+        createdAt: now,
+      },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "GUEST_WALKIN_RECORDED",
+        targetType: "Guest",
+        targetId: row.id,
+        afterJson: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          guestCount: row.guestCount,
+          amountPaise: row.amountPaise,
+          paymentMode: row.paymentMode,
+        },
+        ipAddress: input.ipAddress,
+        createdAt: now,
+      },
+      tx
+    );
+
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "guest.booked",
+        entityType: "Guest",
+        entityId: row.id,
+        payload: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          guestCount: row.guestCount,
+          isWalkIn: true,
+        },
+        createdAt: now,
+      },
+      ...(hostUserId
+        ? [
+            {
+              channel: studentChannel(hostUserId),
+              eventType: "guest.booked" as const,
+              entityType: "Guest",
+              entityId: row.id,
+              payload: {
+                mealDate: row.mealDate,
+                mealType: row.mealType,
+                guestCount: row.guestCount,
+                isWalkIn: true,
+              },
+              createdAt: now,
+            },
+          ]
+        : []),
+    ]);
+
+    return { created: row, events: outbox };
   });
 
-  await auditLogRepository.insert({
-    actorId: input.adminUserId,
-    actorRole: Role.ADMIN,
-    action: "GUEST_WALKIN_RECORDED",
-    targetType: "Guest",
-    targetId: created.id,
-    afterJson: {
-      mealDate: created.mealDate,
-      mealType: created.mealType,
-      guestCount: created.guestCount,
-      amountPaise: created.amountPaise,
-      paymentMode: created.paymentMode,
-    },
-    ipAddress: input.ipAddress,
-    createdAt: now,
-  });
-
+  dispatchCommittedRealtimeEvents(events);
   return created;
 }

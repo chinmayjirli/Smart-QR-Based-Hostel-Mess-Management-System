@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { PaymentMode, PlanType } from "@prisma/client";
 import { RefreshCw } from "lucide-react";
 import { AdminShell, type AdminRuntimeStatus } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,10 @@ interface PlanRecord {
 
 interface DashboardSummaryDto {
   todayIst: string;
+  totalStudentsCount?: number;
+  approvedStudentsCount?: number;
+  rejectedStudentsCount?: number;
+  suspendedStudentsCount?: number;
   pendingApprovalsCount: number;
   pendingOver24hCount: number;
   unreadComplaintsCount: number;
@@ -225,6 +230,40 @@ export default function AdminApprovalQueuePage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "student.registered",
+          "student.email_verified",
+          "student.reapplied",
+          "student.approved",
+          "student.rejected",
+          "student.rejection_reversed",
+          "student.suspended",
+          "student.unsuspended",
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "meal.reopened",
+          "guest.booked",
+          "guest.served",
+          "qr.served",
+          "complaint.submitted",
+          "complaint.updated",
+          "subscription.updated",
+          "refund.paid",
+        ]}
+        onEvent={(evt) => {
+          if (
+            evt.eventType === "student.registered" ||
+            evt.eventType === "student.reapplied"
+          ) {
+            setHighlightedId(evt.entityId);
+            setTimeout(() => setHighlightedId(null), 5000);
+          }
+          void loadQueue();
+        }}
+        onResync={() => void loadQueue()}
+      />
       <div className="space-y-6">
         {/* Stitch Top Command Header */}
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
@@ -289,6 +328,69 @@ export default function AdminApprovalQueuePage() {
 
         {dashboard && (
           <>
+            {/* Student Registry Summary Strip (Database-Driven) */}
+            <section
+              aria-label="Student account breakdown"
+              className="grid grid-cols-2 gap-gutter-md lg:grid-cols-4"
+            >
+              <Link
+                href="/admin/students"
+                className="rounded-md border border-light-outline-variant bg-light-surface p-4 shadow-sm transition-colors hover:bg-light-surface-container/60"
+              >
+                <p className="font-label text-xs uppercase tracking-wider text-light-on-surface-variant">
+                  Total Students
+                </p>
+                <p
+                  data-testid="dashboard-total-students"
+                  className="mt-1 font-headline text-2xl font-bold text-light-on-surface tabular-nums"
+                >
+                  {dashboard.totalStudentsCount ?? 0}
+                </p>
+              </Link>
+              <Link
+                href="/admin/students"
+                className="rounded-md border border-light-outline-variant bg-light-surface p-4 shadow-sm transition-colors hover:bg-light-surface-container/60"
+              >
+                <p className="font-label text-xs uppercase tracking-wider text-light-on-surface-variant">
+                  Approved Students
+                </p>
+                <p
+                  data-testid="dashboard-approved-students"
+                  className="mt-1 font-headline text-2xl font-bold text-light-success tabular-nums"
+                >
+                  {dashboard.approvedStudentsCount ?? 0}
+                </p>
+              </Link>
+              <a
+                href="#approval-queue"
+                className="rounded-md border border-light-outline-variant bg-light-surface p-4 shadow-sm transition-colors hover:bg-light-surface-container/60"
+              >
+                <p className="font-label text-xs uppercase tracking-wider text-light-on-surface-variant">
+                  Pending Approval
+                </p>
+                <p
+                  data-testid="dashboard-pending-students"
+                  className="mt-1 font-headline text-2xl font-bold text-light-warning tabular-nums"
+                >
+                  {dashboard.pendingApprovalsCount}
+                </p>
+              </a>
+              <Link
+                href="/admin/students"
+                className="rounded-md border border-light-outline-variant bg-light-surface p-4 shadow-sm transition-colors hover:bg-light-surface-container/60"
+              >
+                <p className="font-label text-xs uppercase tracking-wider text-light-on-surface-variant">
+                  Rejected Students
+                </p>
+                <p
+                  data-testid="dashboard-rejected-students"
+                  className="mt-1 font-headline text-2xl font-bold text-light-error tabular-nums"
+                >
+                  {dashboard.rejectedStudentsCount ?? 0}
+                </p>
+              </Link>
+            </section>
+
             {/* Row 1: Mess Pulse Radial + Attention Center + Kitchen Prep */}
             <section className="grid grid-cols-1 gap-gutter-md lg:grid-cols-12 items-stretch">
               {/* Mess Pulse Radial Card (4 cols) */}

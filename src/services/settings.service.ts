@@ -5,6 +5,7 @@ import { addIstDays, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { planRepository } from "@/repositories/plan.repository";
 import { settingsRepository } from "@/repositories/settings.repository";
+import { commitAndEmitRealtimeEvents } from "@/services/realtime.service";
 
 export async function listPlans() {
   return planRepository.listAll();
@@ -56,6 +57,35 @@ export async function updatePlan(input: {
     },
     ipAddress: input.ipAddress,
   });
+
+  await commitAndEmitRealtimeEvents([
+    {
+      channel: "admin",
+      eventType: "settings.updated",
+      entityType: "Plan",
+      entityId: updated.id,
+      payload: {
+        kind: "plan",
+        planType: updated.type,
+        feePaise: updated.feePaise,
+        durationDays: updated.durationDays,
+        isActive: updated.isActive,
+      },
+    },
+    {
+      channel: "broadcast:students",
+      eventType: "settings.updated",
+      entityType: "Plan",
+      entityId: updated.id,
+      payload: {
+        kind: "plan",
+        planType: updated.type,
+        feePaise: updated.feePaise,
+        durationDays: updated.durationDays,
+        isActive: updated.isActive,
+      },
+    },
+  ]);
 
   return updated;
 }
@@ -160,6 +190,35 @@ export async function updateMealSettings(input: {
     ipAddress: input.ipAddress,
   });
 
+  await commitAndEmitRealtimeEvents([
+    {
+      channel: "admin",
+      eventType: "settings.updated",
+      entityType: "MealSettings",
+      entityId: updated.id,
+      payload: {
+        kind: "meal_settings",
+        effectiveFrom: updated.effectiveFrom,
+        cutoffMinutesBefore: updated.cutoffMinutesBefore,
+        refundValuePaise: updated.refundValuePaise,
+        guestMealFeePaise: updated.guestMealFeePaise,
+      },
+    },
+    {
+      channel: "broadcast:students",
+      eventType: "settings.updated",
+      entityType: "MealSettings",
+      entityId: updated.id,
+      payload: {
+        kind: "meal_settings",
+        effectiveFrom: updated.effectiveFrom,
+        cutoffMinutesBefore: updated.cutoffMinutesBefore,
+        refundValuePaise: updated.refundValuePaise,
+        guestMealFeePaise: updated.guestMealFeePaise,
+      },
+    },
+  ]);
+
   return updated;
 }
 
@@ -199,6 +258,35 @@ export async function upsertTerm(input: {
     },
     ipAddress: input.ipAddress,
   });
+
+  await commitAndEmitRealtimeEvents([
+    {
+      channel: "admin",
+      eventType: "settings.updated",
+      entityType: "Term",
+      entityId: term.id,
+      payload: {
+        kind: "term",
+        name: term.name,
+        startDate: term.startDate,
+        endDate: term.endDate,
+        isActive: term.isActive,
+      },
+    },
+    {
+      channel: "broadcast:students",
+      eventType: "settings.updated",
+      entityType: "Term",
+      entityId: term.id,
+      payload: {
+        kind: "term",
+        name: term.name,
+        startDate: term.startDate,
+        endDate: term.endDate,
+        isActive: term.isActive,
+      },
+    },
+  ]);
 
   return term;
 }

@@ -110,7 +110,10 @@ export async function issueOtp(
     expiresAt,
     deliveryProvider: sendResult.provider,
     ...(process.env.NODE_ENV === "test" ? { devCode: code } : {}),
-    ...(isDemoMode() && sendResult.provider === "console" ? { demoOtpCode: code } : {}),
+    ...(isDemoMode() &&
+    (sendResult.provider === "console" || sendResult.skippedReason === "reserved_domain")
+      ? { demoOtpCode: code }
+      : {}),
   };
 }
 

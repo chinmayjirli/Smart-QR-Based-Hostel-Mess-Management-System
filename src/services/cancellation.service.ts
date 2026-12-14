@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { computeCappedRefundAddition } from "@/lib/money/paise";
 import { generateOpaqueToken } from "@/lib/security/crypto";
+import { adminChannel, broadcastStudentsChannel, studentChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
@@ -19,7 +20,12 @@ import {
   getMealScheduleForDate,
   selectEffectiveSubscription,
 } from "@/services/lifecycle.service";
-import { sendNotification } from "@/services/notification.service";
+import { createAdminNotificationsInTx, sendNotification } from "@/services/notification.service";
+import {
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventsInTx,
+  type RealtimeOutboxInput,
+} from "@/services/realtime.service";
 
 export const MAX_ADVANCE_CANCEL_DAYS = 30;
 const ALL_MEALS: MealType[] = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER];
@@ -72,6 +78,7 @@ export async function cancelMealsForStudent(input: {
   const profile = await prisma.studentProfile.findUnique({
     where: { userId: input.userId },
     include: {
+      user: { select: { name: true } },
       subscriptions: {
         where: { status: SubscriptionStatus.ACTIVE },
         orderBy: { endDate: "desc" },
@@ -133,7 +140,7 @@ export async function cancelMealsForStudent(input: {
         }
       }
 
-      const saved = await prisma.$transaction(async (tx) => {
+      const { saved, events } = await prisma.$transaction(async (tx) => {
         const existing = await tx.cancellation.findUnique({
           where: {
             studentId_mealDate_mealType: {
@@ -144,7 +151,7 @@ export async function cancelMealsForStudent(input: {
           },
         });
         if (existing && existing.status === CancellationStatus.CANCELLED) {
-          return existing;
+          return { saved: existing, events: [] };
         }
 
         const allCancelled = await tx.cancellation.findMany({
@@ -204,11 +211,62 @@ export async function cancelMealsForStudent(input: {
           data: { status: QrPassStatus.REVOKED },
         });
 
-        return row;
+        const nextBalance = Math.min(totalEarned + row.refundPaise, feeCap);
+        const outbox = await recordRealtimeEventsInTx(tx, [
+          {
+            channel: adminChannel(),
+            eventType: "meal.cancelled",
+            entityType: "Cancellation",
+            entityId: row.id,
+            payload: {
+              mealDate,
+              mealType,
+              studentProfileId: profile.id,
+              studentName: profile.user.name,
+              messId: profile.messId,
+              isAdminAction: false,
+            },
+            createdAt: now,
+          },
+          {
+            channel: studentChannel(input.userId),
+            eventType: "meal.cancelled",
+            entityType: "Cancellation",
+            entityId: row.id,
+            payload: {
+              mealDate,
+              mealType,
+              refundPaise: row.refundPaise,
+              refundBalancePaise: nextBalance,
+              isAdminAction: false,
+            },
+            createdAt: now,
+          },
+        ]);
+
+        return { saved: row, events: outbox };
       });
 
+      dispatchCommittedRealtimeEvents(events);
       results.push({ mealDate, mealType, refundPaise: saved.refundPaise });
     }
+  }
+
+  if (results.length > 0) {
+    const adminAlertEvents = await prisma.$transaction((tx) =>
+      createAdminNotificationsInTx(tx, {
+        type: "MEAL_CANCELLED",
+        title: "Meal Cancelled by Student",
+        body: `${profile.user.name} cancelled ${results.length} meal slot(s) starting ${results[0]!.mealDate}.`,
+        payloadJson: {
+          studentProfileId: profile.id,
+          messId: profile.messId,
+          count: results.length,
+        },
+        createdAt: now,
+      })
+    );
+    dispatchCommittedRealtimeEvents(adminAlertEvents);
   }
 
   return results;
@@ -231,6 +289,7 @@ export async function uncancelMealForStudent(input: {
   const profile = await prisma.studentProfile.findUnique({
     where: { userId: input.userId },
     include: {
+      user: { select: { name: true } },
       subscriptions: {
         where: { status: SubscriptionStatus.ACTIVE },
         orderBy: { endDate: "desc" },
@@ -267,7 +326,7 @@ export async function uncancelMealForStudent(input: {
     }
   }
 
-  return prisma.$transaction(async (tx) => {
+  const { updated, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.cancellation.findUnique({
       where: {
         studentId_mealDate_mealType: {
@@ -281,7 +340,7 @@ export async function uncancelMealForStudent(input: {
       throw new BadRequestError("Meal is not currently cancelled.");
     }
 
-    const updated = await tx.cancellation.update({
+    const row = await tx.cancellation.update({
       where: {
         studentId_mealDate_mealType: {
           studentId: profile.id,
@@ -316,8 +375,35 @@ export async function uncancelMealForStudent(input: {
       });
     }
 
-    return updated;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "meal.uncancelled",
+        entityType: "Cancellation",
+        entityId: row.id,
+        payload: {
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          studentProfileId: profile.id,
+          messId: profile.messId,
+        },
+        createdAt: now,
+      },
+      {
+        channel: studentChannel(input.userId),
+        eventType: "meal.uncancelled",
+        entityType: "Cancellation",
+        entityId: row.id,
+        payload: { mealDate: input.mealDate, mealType: input.mealType },
+        createdAt: now,
+      },
+    ]);
+
+    return { updated: row, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return updated;
 }
 
 export async function adminToggleStudentMeal(input: {
@@ -478,8 +564,72 @@ export async function adminToggleStudentMeal(input: {
       tx
     );
 
-    return { ok: true, isPostCutoff };
-  });
+    const { outcome, events } = await (async () => {
+      const notif = await tx.notification.create({
+        data: {
+          userId: profile.userId,
+          type: input.action === "CANCEL" ? "MEAL_CANCELLED" : "MEAL_RESTORED",
+          title:
+            input.action === "CANCEL"
+              ? `Meal Cancelled by Admin (${input.mealDate} ${input.mealType})`
+              : `Meal Restored by Admin (${input.mealDate} ${input.mealType})`,
+          body: input.reason.trim(),
+          payloadJson: { mealDate: input.mealDate, mealType: input.mealType },
+          channel: "IN_APP",
+        },
+      });
+
+      const evType = input.action === "CANCEL" ? "meal.cancelled" : "meal.uncancelled";
+      const outbox = await recordRealtimeEventsInTx(tx, [
+        {
+          channel: studentChannel(profile.userId),
+          eventType: evType,
+          entityType: "Cancellation",
+          entityId: `${profile.id}:${input.mealDate}:${input.mealType}`,
+          payload: {
+            mealDate: input.mealDate,
+            mealType: input.mealType,
+            isAdminAction: true,
+            reason: input.reason.trim(),
+          },
+          createdAt: now,
+        },
+        {
+          channel: studentChannel(profile.userId),
+          eventType: "notification.created",
+          entityType: "Notification",
+          entityId: notif.id,
+          payload: {
+            notificationId: notif.id,
+            type: notif.type,
+            title: notif.title,
+            body: notif.body,
+          },
+          createdAt: now,
+        },
+        {
+          channel: adminChannel(),
+          eventType: evType,
+          entityType: "Cancellation",
+          entityId: `${profile.id}:${input.mealDate}:${input.mealType}`,
+          payload: {
+            mealDate: input.mealDate,
+            mealType: input.mealType,
+            studentProfileId: profile.id,
+            isAdminAction: true,
+          },
+          createdAt: now,
+        },
+      ]);
+      return { outcome: { ok: true, isPostCutoff }, events: outbox };
+    })();
+
+    return { outcome, events };
+  })
+    .then(({ outcome, events }) => {
+      dispatchCommittedRealtimeEvents(events);
+      return outcome;
+    });
 }
 
 export async function closeMealForAll(input: {
@@ -610,14 +760,48 @@ export async function closeMealForAll(input: {
       },
       tx
     );
+
+    const outboxInputs: RealtimeOutboxInput[] = [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "meal.closed",
+        entityType: "MenuItem",
+        entityId: `${input.mealDate}:${input.mealType}`,
+        payload: {
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          reason: input.reason.trim(),
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "meal.closed",
+        entityType: "MenuItem",
+        entityId: `${input.mealDate}:${input.mealType}`,
+        payload: {
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          reason: input.reason.trim(),
+          closedCount,
+        },
+        createdAt: now,
+      },
+    ];
+    return recordRealtimeEventsInTx(tx, outboxInputs);
+  }).then((events) => {
+    dispatchCommittedRealtimeEvents(events);
   });
 
   await Promise.all(
     eligibleStudents.map((s) =>
       sendNotification({
         userId: s.userId,
+        audience: "STUDENT",
         toEmail: s.user.email,
         toName: s.user.name,
+        type: "MEAL_CLOSED",
+        payloadJson: { mealDate: input.mealDate, mealType: input.mealType },
         title: `Mess Meal Closed: ${input.mealDate} ${input.mealType}`,
         body: `The ${input.mealType} meal on ${input.mealDate} is closed (${input.reason.trim()}). Refund credit has been applied automatically.`,
         sendEmail: false,
@@ -626,6 +810,94 @@ export async function closeMealForAll(input: {
   );
 
   return { closedCount };
+}
+
+export async function reopenMealForAll(input: {
+  adminUserId: string;
+  mealDate: string;
+  mealType: MealType;
+  reason?: string;
+  ipAddress: string;
+  now?: Date;
+}) {
+  const now = input.now ?? new Date();
+  const events = await prisma.$transaction(async (tx) => {
+    const existing = await tx.menuItem.findUnique({
+      where: { mealDate_mealType: { mealDate: input.mealDate, mealType: input.mealType } },
+    });
+    if (!existing || !existing.isMealClosed) {
+      throw new BadRequestError("This meal is not currently closed.");
+    }
+
+    await tx.menuItem.update({
+      where: { id: existing.id },
+      data: {
+        isMealClosed: false,
+        closedReason: null,
+        updatedById: input.adminUserId,
+      },
+    });
+
+    await tx.cancellation.updateMany({
+      where: {
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+        isAdminAction: true,
+        status: CancellationStatus.CANCELLED,
+        reason: { startsWith: "Meal closed:" },
+      },
+      data: {
+        status: CancellationStatus.UNCANCELLED,
+        refundPaise: 0,
+        uncancelledAt: now,
+      },
+    });
+
+    await tx.qrPass.updateMany({
+      where: {
+        mealDate: input.mealDate,
+        mealType: input.mealType,
+        status: QrPassStatus.REVOKED,
+      },
+      data: { status: QrPassStatus.ISSUED },
+    });
+
+    await auditLogRepository.insert(
+      {
+        actorId: input.adminUserId,
+        actorRole: Role.ADMIN,
+        action: "MEAL_REOPENED_FOR_ALL",
+        targetType: "MenuItem",
+        targetId: `${input.mealDate}:${input.mealType}`,
+        afterJson: { reason: input.reason?.trim() || "Reopened by admin" },
+        ipAddress: input.ipAddress,
+        createdAt: now,
+      },
+      tx
+    );
+
+    return recordRealtimeEventsInTx(tx, [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "meal.reopened",
+        entityType: "MenuItem",
+        entityId: `${input.mealDate}:${input.mealType}`,
+        payload: { mealDate: input.mealDate, mealType: input.mealType },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "meal.reopened",
+        entityType: "MenuItem",
+        entityId: `${input.mealDate}:${input.mealType}`,
+        payload: { mealDate: input.mealDate, mealType: input.mealType },
+        createdAt: now,
+      },
+    ]);
+  });
+
+  dispatchCommittedRealtimeEvents(events);
+  return { reopened: true };
 }
 
 export async function listStudentUpcomingMeals(userId: string, startDate: string, days = 7) {

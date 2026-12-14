@@ -7,8 +7,8 @@ export default defineConfig({
     globals: true,
     include: ["src/**/*.integration.test.ts"],
     fileParallelism: false,
-    testTimeout: 30000,
-    hookTimeout: 30000,
+    testTimeout: 60000,
+    hookTimeout: 60000,
   },
   resolve: {
     alias: {

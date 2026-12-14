@@ -9,9 +9,14 @@ import {
   FINALIZED_MENU_CYCLE_LENGTH,
   resolveCyclePosition,
 } from "@/lib/menu/finalized-menu";
+import { adminChannel, broadcastStudentsChannel } from "@/lib/realtime/types";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { getMealScheduleForDate } from "@/services/lifecycle.service";
 import { sendNotification } from "@/services/notification.service";
+import {
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventsInTx,
+} from "@/services/realtime.service";
 
 export const EMERGENCY_MENU_WINDOW_MS = 60 * 60 * 1000; // 60 minutes after menu change
 
@@ -216,7 +221,7 @@ export async function syncFinalized14DayMenu(input: {
   clearWeeklyTemplates?: boolean;
 }) {
   const anchorDate = input.anchorDate ?? FINALIZED_MENU_ANCHOR_DATE;
-  return prisma.$transaction(async (tx) => {
+  const { result, events } = await prisma.$transaction(async (tx) => {
     if (input.clearWeeklyTemplates !== false) {
       await tx.menuTemplate.deleteMany({});
     }
@@ -237,12 +242,35 @@ export async function syncFinalized14DayMenu(input: {
       });
     }
 
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "menu.cycle_updated",
+        entityType: "MenuCycle",
+        entityId: anchorDate,
+        payload: { anchorDate, cycleLength: FINALIZED_MENU_CYCLE_LENGTH },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "menu.cycle_updated",
+        entityType: "MenuCycle",
+        entityId: anchorDate,
+        payload: { anchorDate, cycleLength: FINALIZED_MENU_CYCLE_LENGTH },
+      },
+    ]);
+
     return {
-      anchorDate,
-      cycleLength: FINALIZED_MENU_CYCLE_LENGTH,
-      entryCount: FINALIZED_14_DAY_CYCLE_ENTRIES.length,
+      result: {
+        anchorDate,
+        cycleLength: FINALIZED_MENU_CYCLE_LENGTH,
+        entryCount: FINALIZED_14_DAY_CYCLE_ENTRIES.length,
+      },
+      events: outbox,
     };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return result;
 }
 
 export async function upsertDailyMenu(input: {
@@ -283,7 +311,7 @@ export async function upsertDailyMenu(input: {
         )
       : null;
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const { updated, events } = await prisma.$transaction(async (tx) => {
     const saved = await tx.menuItem.upsert({
       where: { mealDate_mealType: { mealDate: input.mealDate, mealType: input.mealType } },
       update: {
@@ -338,8 +366,37 @@ export async function upsertDailyMenu(input: {
       tx
     );
 
-    return saved;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "menu.daily_updated",
+        entityType: "MenuItem",
+        entityId: saved.id,
+        payload: {
+          mealDate: saved.mealDate,
+          mealType: saved.mealType,
+          dishes: saved.dishes,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "menu.daily_updated",
+        entityType: "MenuItem",
+        entityId: saved.id,
+        payload: {
+          mealDate: saved.mealDate,
+          mealType: saved.mealType,
+          dishes: saved.dishes,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { updated: saved, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
 
   if (alreadyCancelledCount > 0 && input.mealDate >= toIstDateString(now)) {
     const approvedStudents = await prisma.studentProfile.findMany({
@@ -351,6 +408,9 @@ export async function upsertDailyMenu(input: {
         approvedStudents.map((s) =>
           sendNotification({
             userId: s.userId,
+            audience: "STUDENT",
+            type: "MENU_UPDATED",
+            payloadJson: { mealDate: input.mealDate, mealType: input.mealType },
             title: `Menu Updated: ${input.mealDate} ${input.mealType}`,
             body: `Updated veg menu: ${displayDishes.join(", ")}. A temporary window is open to cancel or un-cancel.`,
             sendEmail: false,
@@ -385,12 +445,12 @@ export async function upsertWeeklyTemplate(input: {
     throw new BadRequestError("At least one veg dish name is required.");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const { saved, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.menuTemplate.findUnique({
       where: { dayOfWeek_mealType: { dayOfWeek: input.dayOfWeek, mealType: input.mealType } },
     });
 
-    const saved = await tx.menuTemplate.upsert({
+    const row = await tx.menuTemplate.upsert({
       where: { dayOfWeek_mealType: { dayOfWeek: input.dayOfWeek, mealType: input.mealType } },
       update: {
         dishes: displayDishes,
@@ -412,7 +472,7 @@ export async function upsertWeeklyTemplate(input: {
         targetKey: String(input.dayOfWeek),
         mealType: input.mealType,
         beforeJson: existing ? { dishes: existing.dishes } : undefined,
-        afterJson: { dishes: saved.dishes },
+        afterJson: { dishes: row.dishes },
         changedById: input.adminUserId,
       },
     });
@@ -423,15 +483,35 @@ export async function upsertWeeklyTemplate(input: {
         actorRole: Role.ADMIN,
         action: "MENU_TEMPLATE_UPDATED",
         targetType: "MenuTemplate",
-        targetId: saved.id,
-        afterJson: { dayOfWeek: saved.dayOfWeek, mealType: saved.mealType, dishes: saved.dishes },
+        targetId: row.id,
+        afterJson: { dayOfWeek: row.dayOfWeek, mealType: row.mealType, dishes: row.dishes },
         ipAddress: input.ipAddress,
       },
       tx
     );
 
-    return saved;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "menu.template_updated",
+        entityType: "MenuTemplate",
+        entityId: row.id,
+        payload: { dayOfWeek: row.dayOfWeek, mealType: row.mealType, dishes: row.dishes },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "menu.template_updated",
+        entityType: "MenuTemplate",
+        entityId: row.id,
+        payload: { dayOfWeek: row.dayOfWeek, mealType: row.mealType },
+      },
+    ]);
+
+    return { saved: row, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return saved;
 }
 
 export async function upsertMenuCycle(input: {
@@ -445,9 +525,9 @@ export async function upsertMenuCycle(input: {
     throw new BadRequestError("Cycle length must be between 2 and 30 days.");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const { created, events } = await prisma.$transaction(async (tx) => {
     await tx.menuCycle.deleteMany({});
-    const created = [];
+    const rows = [];
 
     for (const entry of input.entries) {
       if (entry.dayIndex < 0 || entry.dayIndex >= input.cycleLength) {
@@ -467,18 +547,18 @@ export async function upsertMenuCycle(input: {
           updatedById: input.adminUserId,
         },
       });
-      created.push(row);
+      rows.push(row);
     }
 
     await tx.menuHistory.create({
       data: {
         sourceType: "CYCLE",
         targetKey: `${input.anchorDate}:${input.cycleLength}d`,
-        mealType: created[0]?.mealType ?? MealType.BREAKFAST,
+        mealType: rows[0]?.mealType ?? MealType.BREAKFAST,
         afterJson: {
           cycleLength: input.cycleLength,
           anchorDate: input.anchorDate,
-          entryCount: created.length,
+          entryCount: rows.length,
         },
         changedById: input.adminUserId,
       },
@@ -491,14 +571,34 @@ export async function upsertMenuCycle(input: {
         action: "MENU_CYCLE_UPDATED",
         targetType: "MenuCycle",
         targetId: input.anchorDate,
-        afterJson: { cycleLength: input.cycleLength, entryCount: created.length },
+        afterJson: { cycleLength: input.cycleLength, entryCount: rows.length },
         ipAddress: input.ipAddress,
       },
       tx
     );
 
-    return created;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: broadcastStudentsChannel(),
+        eventType: "menu.cycle_updated",
+        entityType: "MenuCycle",
+        entityId: input.anchorDate,
+        payload: { anchorDate: input.anchorDate, cycleLength: input.cycleLength },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "menu.cycle_updated",
+        entityType: "MenuCycle",
+        entityId: input.anchorDate,
+        payload: { anchorDate: input.anchorDate, cycleLength: input.cycleLength },
+      },
+    ]);
+
+    return { created: rows, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return created;
 }
 
 export async function listMenuHistory(limit = 50) {

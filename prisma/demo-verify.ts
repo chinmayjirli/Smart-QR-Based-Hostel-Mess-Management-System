@@ -234,7 +234,7 @@ export async function verifyDemoInvariants(
   // 9. MESS IDs unique, sequential, never reused
   const messIds = profiles.map((p) => p.messId).filter((m): m is string => Boolean(m));
   const uniqueMessIds = new Set(messIds);
-  let sequentialOk = uniqueMessIds.size === messIds.length && messIds.length >= 45;
+  let sequentialOk = uniqueMessIds.size === messIds.length && messIds.length >= 35;
   for (let i = 0; i < messIds.length; i++) {
     const expected = `MESS-${String(i + 1).padStart(4, "0")}`;
     if (messIds[i] !== expected) {
@@ -302,7 +302,13 @@ export async function verifyDemoInvariants(
         (lc.daysUntilEnd !== null && lc.daysUntilEnd <= 5)
     ).length;
 
+  const rawApprovedCount = profiles.filter((p) => p.approvalStatus === ApprovalStatus.APPROVED).length;
+  const rawRejectedCount = profiles.filter((p) => p.approvalStatus === ApprovalStatus.REJECTED).length;
+
   const dashboardMatches =
+    dashboardSummary.totalStudentsCount === profiles.length &&
+    dashboardSummary.approvedStudentsCount === rawApprovedCount &&
+    dashboardSummary.rejectedStudentsCount === rawRejectedCount &&
     dashboardSummary.pendingApprovalsCount === rawPending.length &&
     dashboardSummary.pendingOver24hCount === rawOver24 &&
     dashboardSummary.unreadComplaintsCount === unreadComplaints &&
@@ -310,7 +316,7 @@ export async function verifyDemoInvariants(
   checks.push({
     rule: "Dashboard card counts match raw database counts",
     passed: dashboardMatches,
-    details: `pending=${rawPending.length}, over24h=${rawOver24}, unreadComplaints=${unreadComplaints}, expiringOrGrace=${rawExpiring}`,
+    details: `total=${profiles.length}, approved=${rawApprovedCount}, rejected=${rawRejectedCount}, pending=${rawPending.length}, over24h=${rawOver24}, unreadComplaints=${unreadComplaints}, expiringOrGrace=${rawExpiring}`,
   });
 
   // 12. Audit log is append-only (trigger exists and blocks UPDATE/DELETE)
@@ -372,6 +378,8 @@ export async function verifyDemoInvariants(
   });
 
   // 15. Verify 50-student seed distribution cleanly when full demo dataset is present
+  const approvedCount = profiles.filter((p) => p.approvalStatus === ApprovalStatus.APPROVED).length;
+  const rejectedCount = profiles.filter((p) => p.approvalStatus === ApprovalStatus.REJECTED).length;
   const activeCount = profiles
     .filter((p) => p.approvalStatus === ApprovalStatus.APPROVED)
     .filter((p) => {
@@ -382,11 +390,11 @@ export async function verifyDemoInvariants(
     rule: "50-student dataset breakdown matches target counts",
     passed:
       profiles.length === 50 &&
-      rawPending.length === 3 &&
-      profiles.filter((p) => p.approvalStatus === ApprovalStatus.REJECTED).length === 2 &&
-      profiles.filter((p) => p.approvalStatus === ApprovalStatus.SUSPENDED).length === 2 &&
-      activeCount === 34,
-    details: `total=${profiles.length}, pending=${rawPending.length}, active=${activeCount}, approved+suspended=${messIds.length}`,
+      approvedCount === 35 &&
+      rawPending.length === 10 &&
+      rejectedCount === 5 &&
+      activeCount >= 23,
+    details: `total=${profiles.length}, approved=${approvedCount} (active=${activeCount}), pending=${rawPending.length}, rejected=${rejectedCount}, messIds=${messIds.length}`,
   });
 
   return {

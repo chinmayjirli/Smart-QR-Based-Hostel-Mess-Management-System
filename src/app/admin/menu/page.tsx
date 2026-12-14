@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { MealType } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -239,6 +240,28 @@ export default function AdminMenuPage() {
     }
   };
 
+  const handleReopenMeal = async () => {
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/admin/menu/reopen-meal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mealDate,
+          mealType,
+          reason: closeReason.trim() || "Reopened by admin",
+        }),
+      });
+      const json = (await res.json()) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Could not reopen meal.");
+      setMessage(`Reopened ${mealDate} ${mealType}.`);
+      await loadMenu();
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const cycleDaysForWeek = useMemo(() => {
     const startIdx = activeCycleWeekTab === 1 ? 0 : 7;
     return Array.from({ length: 7 }, (_, offset) => {
@@ -259,6 +282,17 @@ export default function AdminMenuPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "menu.daily_updated",
+          "menu.template_updated",
+          "menu.cycle_updated",
+          "meal.closed",
+          "meal.reopened",
+        ]}
+        onEvent={() => void loadMenu()}
+        onResync={() => void loadMenu()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>
@@ -333,6 +367,14 @@ export default function AdminMenuPage() {
                     onClick={handleCloseMeal}
                   >
                     Close Meal
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saving}
+                    onClick={handleReopenMeal}
+                  >
+                    Reopen
                   </Button>
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import { MealType, PaymentMode, PlanType } from "@prisma/client";
+import { ComplaintStatus, MealType, PaymentMode, PlanType } from "@prisma/client";
 import { z } from "zod";
 import { istDateStringSchema, rupeeAmountSchema } from "@/lib/validation/admin";
 
@@ -107,4 +107,15 @@ export const midPlanLeaveSchema = z.object({
 export const complaintSchema = z.object({
   subject: z.string().trim().min(3).max(120),
   message: z.string().trim().min(5).max(2000),
+});
+
+export const reopenMealSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
+  reason: z.string().trim().min(3).max(300).optional(),
+});
+
+export const updateComplaintStatusSchema = z.object({
+  status: z.nativeEnum(ComplaintStatus),
+  adminResponse: z.string().trim().max(2000).optional().nullable(),
 });

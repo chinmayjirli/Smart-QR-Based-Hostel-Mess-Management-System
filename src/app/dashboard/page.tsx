@@ -4,7 +4,16 @@ import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, MealType, PlanType, SubscriptionStatus } from "@prisma/client";
+import { AnimatePresence, motion } from "motion/react";
 import { StudentShell } from "@/components/layout/student-shell";
+import {
+  DashboardSkeleton,
+  DishVisualThumb,
+  HeroFoodArtwork,
+  MM_EASE,
+  MM_SPRING,
+} from "@/components/motion/student-motion";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { formatInr } from "@/lib/money/paise";
 import { formatIstDateTime, formatIstMinutes, nowIst, toIstDateString } from "@/lib/time/ist";
@@ -64,20 +73,58 @@ function resolveActiveMealWindow(minutesOfDay: number): {
   meal: MealType;
   label: string;
   timing: string;
+  isActiveNow: boolean;
+  progressPct: number | null;
+  icon: string;
 } {
   if (minutesOfDay >= 450 && minutesOfDay <= 630) {
-    return { meal: MealType.BREAKFAST, label: "Breakfast Active", timing: "7:30 – 10:30 AM IST" };
+    return {
+      meal: MealType.BREAKFAST,
+      label: "Breakfast Active",
+      timing: "7:30 – 10:30 AM IST",
+      isActiveNow: true,
+      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 450) / 180) * 100))),
+      icon: "bakery_dining",
+    };
   }
   if (minutesOfDay >= 750 && minutesOfDay <= 900) {
-    return { meal: MealType.LUNCH, label: "Lunch Active", timing: "12:30 – 3:00 PM IST" };
+    return {
+      meal: MealType.LUNCH,
+      label: "Lunch Active",
+      timing: "12:30 – 3:00 PM IST",
+      isActiveNow: true,
+      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 750) / 150) * 100))),
+      icon: "lunch_dining",
+    };
   }
   if (minutesOfDay >= 1200 && minutesOfDay <= 1290) {
-    return { meal: MealType.DINNER, label: "Dinner Active", timing: "8:00 – 9:30 PM IST" };
+    return {
+      meal: MealType.DINNER,
+      label: "Dinner Active",
+      timing: "8:00 – 9:30 PM IST",
+      isActiveNow: true,
+      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 1200) / 90) * 100))),
+      icon: "dinner_dining",
+    };
   }
   if (minutesOfDay < 750) {
-    return { meal: MealType.LUNCH, label: "Next: Lunch", timing: "12:30 – 3:00 PM IST" };
+    return {
+      meal: MealType.LUNCH,
+      label: "Next: Lunch",
+      timing: "12:30 – 3:00 PM IST",
+      isActiveNow: false,
+      progressPct: null,
+      icon: "lunch_dining",
+    };
   }
-  return { meal: MealType.DINNER, label: "Next: Dinner", timing: "8:00 – 9:30 PM IST" };
+  return {
+    meal: MealType.DINNER,
+    label: "Next: Dinner",
+    timing: "8:00 – 9:30 PM IST",
+    isActiveNow: false,
+    progressPct: null,
+    icon: "dinner_dining",
+  };
 }
 
 export default function StudentDashboardPage() {
@@ -227,21 +274,66 @@ export default function StudentDashboardPage() {
 
   return (
     <StudentShell
+      userLabel={data?.id}
       approved={isApproved}
       refundBalancePaise={data?.refundBalancePaise}
       mobileBg={isPending ? "/images/pending-mobile-bg.png" : "/images/dashboard-mobile-bg.png"}
       desktopBg={isPending ? "/images/pending-desktop-bg.png" : "/images/dashboard-desktop-bg.png"}
     >
+      <RealtimeBridge
+        events={[
+          "student.approved",
+          "student.rejected",
+          "student.rejection_reversed",
+          "student.suspended",
+          "student.unsuspended",
+          "subscription.updated",
+          "menu.daily_updated",
+          "menu.template_updated",
+          "menu.cycle_updated",
+          "meal.cancelled",
+          "meal.uncancelled",
+          "meal.closed",
+          "meal.reopened",
+          "qr.served",
+          "refund.paid",
+          "settings.updated",
+        ]}
+        onEvent={() => void loadProfile()}
+        onResync={() => void loadProfile()}
+      />
       {loading ? (
-        <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg text-center font-body text-body-md text-light-on-surface-variant shadow-sm">
-          Loading your MessMate status...
-        </div>
+        <DashboardSkeleton />
       ) : error && !data ? (
         <Alert variant="destructive">{error}</Alert>
       ) : data ? (
         <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
-          {error && <Alert variant="destructive">{error}</Alert>}
-          {statusMessage && <Alert variant="success">{statusMessage}</Alert>}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                key="dash-error"
+                initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.2, ease: MM_EASE }}
+              >
+                <Alert variant="destructive">{error}</Alert>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {statusMessage && (
+              <motion.div
+                key={`dash-status-${statusMessage}`}
+                initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ duration: 0.22, ease: MM_EASE }}
+              >
+                <Alert variant="success">{statusMessage}</Alert>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* PENDING APPROVAL (Stitch messmate_pending_approval_mobile / desktop) */}
           {data.approvalStatus === ApprovalStatus.PENDING && (
@@ -503,9 +595,21 @@ export default function StudentDashboardPage() {
               {/* Hero Split: Welcome + Quick QR Pass */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md lg:gap-gutter-lg items-stretch">
                 {/* Left Hero Summary */}
-                <div className="lg:col-span-8 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm lg:gap-gutter-md">
-                    <div className="flex flex-col gap-gutter-xs">
+                <motion.div
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -2 }}
+                  transition={{ duration: 0.34, ease: MM_EASE }}
+                  className="relative overflow-hidden lg:col-span-8 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md transition-shadow hover:shadow-md"
+                >
+                  <HeroFoodArtwork />
+                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-sm lg:gap-gutter-md">
+                    <motion.div
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ duration: 0.36, delay: 0.06, ease: MM_EASE }}
+                      className="flex flex-col gap-gutter-xs"
+                    >
                       <h1 className="font-display text-display-lg-mobile lg:text-display-lg text-light-on-surface">
                         <span className="lg:hidden">Hi, {firstName}</span>
                         <span className="hidden lg:inline">Welcome back, {firstName}</span>
@@ -518,10 +622,14 @@ export default function StudentDashboardPage() {
                         · Room {data.roomNumber} ·{" "}
                         {activeSub ? `${activeSub.planType} Plan` : "Active Mess Plan"}
                       </p>
-                    </div>
+                    </motion.div>
 
-                    <div
-                      className={`flex items-center gap-gutter-xs px-gutter-md py-2 rounded-md border ${
+                    <motion.div
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      whileHover={{ y: -2, scale: 1.02 }}
+                      transition={{ duration: 0.28, delay: 0.12, ease: MM_EASE }}
+                      className={`relative flex items-center gap-gutter-xs px-gutter-md py-2 rounded-md border shadow-sm ${
                         data.lifecycle.state === "ACTIVE"
                           ? "bg-light-success-container border-light-success text-light-on-success-container"
                           : data.lifecycle.state === "GRACE"
@@ -529,27 +637,54 @@ export default function StudentDashboardPage() {
                             : "bg-light-error-container border-light-error text-light-on-error-container"
                       }`}
                     >
-                      <span className="material-symbols-outlined text-body-lg" aria-hidden="true">
-                        lunch_dining
-                      </span>
+                      <motion.span
+                        className="material-symbols-outlined text-body-lg"
+                        aria-hidden="true"
+                        animate={
+                          mealWindow.isActiveNow
+                            ? { rotate: [0, -8, 8, 0], scale: [1, 1.08, 1] }
+                            : undefined
+                        }
+                        transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
+                      >
+                        {mealWindow.icon}
+                      </motion.span>
                       <div className="flex flex-col">
-                        <span className="font-label text-label-lg">{mealWindow.label}</span>
+                        <span className="inline-flex items-center gap-1.5 font-label text-label-lg">
+                          {mealWindow.isActiveNow && (
+                            <span
+                              className="relative flex h-2 w-2 items-center justify-center"
+                              aria-hidden="true"
+                            >
+                              <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                              <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+                            </span>
+                          )}
+                          <span>{mealWindow.label}</span>
+                        </span>
                         <span className="font-label text-label-md tabular-nums">
                           {mealWindow.timing}
                         </span>
                       </div>
-                    </div>
+                    </motion.div>
                   </div>
 
                   {/* Subscription Dates & Counter Identity Bar */}
-                  <div className="flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant">
-                    <div className="flex items-center gap-gutter-sm">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={data.photoThumbUrl}
-                        alt={`${data.name} verified profile photo`}
-                        className="w-10 h-10 rounded object-cover border border-light-outline-variant shrink-0"
-                      />
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.32, delay: 0.14, ease: MM_EASE }}
+                    className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant"
+                  >
+                    <div className="flex items-center gap-gutter-sm group">
+                      <div className="w-10 h-10 rounded overflow-hidden border border-light-outline-variant shrink-0 bg-light-surface-subtle">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={data.photoThumbUrl}
+                          alt={`${data.name} verified profile photo`}
+                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      </div>
                       <div className="flex flex-col text-xs">
                         <span className="font-label text-label-md text-light-on-surface">
                           {data.name} · {data.usn}
@@ -565,13 +700,13 @@ export default function StudentDashboardPage() {
                     <div className="flex flex-wrap items-center gap-gutter-xs">
                       <Link
                         href="/guests"
-                        className="px-2.5 py-1 rounded bg-light-surface-subtle border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        className="px-2.5 py-1 rounded bg-light-surface-subtle border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low transition duration-150 hover:-translate-y-0.5 active:scale-[0.97]"
                       >
                         Guests
                       </Link>
                       <Link
                         href="/notifications"
-                        className="px-2.5 py-1 rounded bg-light-surface-subtle border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low"
+                        className="px-2.5 py-1 rounded bg-light-surface-subtle border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low transition duration-150 hover:-translate-y-0.5 active:scale-[0.97]"
                       >
                         Alerts ({data.unreadNotifications})
                       </Link>
@@ -579,33 +714,68 @@ export default function StudentDashboardPage() {
                         data.lifecycle.state === "EXPIRED" ||
                         (data.lifecycle.daysUntilEnd !== null &&
                           data.lifecycle.daysUntilEnd <= 5)) && (
-                        <button
+                        <motion.button
                           type="button"
+                          whileHover={{ y: -1 }}
+                          whileTap={{ scale: 0.96 }}
                           onClick={handleRequestRenewal}
                           disabled={Boolean(data.renewalRequestedAt)}
-                          className="px-2.5 py-1 rounded bg-light-warning-container border border-light-warning font-label text-label-md text-light-on-warning-container disabled:opacity-60"
+                          className="px-2.5 py-1 rounded bg-light-warning-container border border-light-warning font-label text-label-md text-light-on-warning-container disabled:opacity-60 transition"
                         >
                           {data.renewalRequestedAt ? "Renewal Requested" : "Request Renewal"}
-                        </button>
+                        </motion.button>
                       )}
                     </div>
-                  </div>
-                </div>
+                  </motion.div>
+                </motion.div>
 
                 {/* Right Quick QR Pass Card */}
-                <div className="lg:col-span-4 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col items-center justify-between gap-gutter-sm text-center">
+                <motion.div
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  whileHover={{ y: -2 }}
+                  transition={{ duration: 0.34, delay: 0.08, ease: MM_EASE }}
+                  className="lg:col-span-4 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col items-center justify-between gap-gutter-sm text-center transition-shadow hover:shadow-md"
+                >
                   <div className="w-full flex items-center justify-between">
-                    <span className="font-label text-label-lg text-light-on-surface">
-                      Live Mess QR
+                    <span className="inline-flex items-center gap-1.5 font-label text-label-lg text-light-on-surface">
+                      <span
+                        className="relative flex h-2 w-2 items-center justify-center"
+                        aria-hidden="true"
+                      >
+                        <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                        <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+                      </span>
+                      <span>Live Mess QR</span>
                     </span>
                     <span className="font-label text-label-md px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container">
                       {data.messId}
                     </span>
                   </div>
 
-                  <div className="hidden lg:block p-3 rounded-md bg-light-surface border border-light-outline">
+                  <div className="hidden lg:block relative p-3 rounded-md bg-light-surface border border-light-outline overflow-hidden group">
+                    <span
+                      className="pointer-events-none absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t-2 border-l-2 border-light-primary/60 rounded-tl-sm"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="pointer-events-none absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t-2 border-r-2 border-light-primary/60 rounded-tr-sm"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="pointer-events-none absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b-2 border-l-2 border-light-primary/60 rounded-bl-sm"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="pointer-events-none absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b-2 border-r-2 border-light-primary/60 rounded-br-sm"
+                      aria-hidden="true"
+                    />
+                    <span
+                      className="mm-qr-card-beam pointer-events-none absolute inset-x-2 top-2 h-0.5 bg-gradient-to-r from-transparent via-light-primary to-transparent"
+                      aria-hidden="true"
+                    />
                     <svg
-                      className="w-24 h-24 text-charcoal"
+                      className="w-24 h-24 text-charcoal transition-transform duration-300 group-hover:scale-105"
                       viewBox="0 0 24 24"
                       fill="currentColor"
                       aria-label="MessMate QR Pass"
@@ -614,27 +784,39 @@ export default function StudentDashboardPage() {
                     </svg>
                   </div>
 
-                  <Link
-                    id="btn-open-qr"
-                    href="/qr"
-                    className="w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg lg:text-label-md shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container active:scale-[0.98]"
+                  <motion.div
+                    className="w-full"
+                    whileHover={{ scale: 1.015 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={MM_SPRING}
                   >
-                    <span
-                      className="material-symbols-outlined text-body-lg lg:text-body-md"
-                      aria-hidden="true"
+                    <Link
+                      id="btn-open-qr"
+                      href="/qr"
+                      className="group w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg lg:text-label-md shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container"
                     >
-                      qr_code_2
-                    </span>
-                    <span className="lg:hidden">Show Mess QR Pass</span>
-                    <span className="hidden lg:inline">Open Rotating QR Pass</span>
-                  </Link>
-                </div>
+                      <span
+                        className="material-symbols-outlined text-body-lg lg:text-body-md transition-transform duration-200 group-hover:rotate-6"
+                        aria-hidden="true"
+                      >
+                        qr_code_2
+                      </span>
+                      <span className="lg:hidden">Show Mess QR Pass</span>
+                      <span className="hidden lg:inline">Open Rotating QR Pass</span>
+                    </Link>
+                  </motion.div>
+                </motion.div>
               </section>
 
               {/* Two-Column Core: Today's Meal Service + Today's Menu Preview */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md lg:gap-gutter-lg items-stretch">
                 {/* Left: Today's Meal Service */}
-                <article className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+                <motion.article
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.34, delay: 0.14, ease: MM_EASE }}
+                  className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
+                >
                   <header className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-xs lg:pb-gutter-sm">
                     <div className="flex items-center gap-gutter-xs">
                       <span
@@ -669,16 +851,28 @@ export default function StudentDashboardPage() {
                         title: "Dinner · 8:00 – 9:30 PM",
                         icon: "dinner_dining",
                       },
-                    ].map((row) => {
+                    ].map((row, idx) => {
                       const mealStatus = statusMap.get(row.type);
                       const isCurrent = mealWindow.meal === row.type;
+                      const showLiveTimeline =
+                        isCurrent && mealWindow.isActiveNow && mealWindow.progressPct !== null;
                       const isCancelled = Boolean(mealStatus?.isCancelled);
                       const canCancel =
                         mealStatus && new Date(mealStatus.cutoffUtc).getTime() > Date.now();
                       return (
-                        <div
+                        <motion.div
                           key={row.type}
-                          className={`flex items-center justify-between gap-gutter-sm px-3 lg:px-gutter-md py-2.5 rounded border transition ${
+                          layout
+                          initial={{ opacity: 0, x: -10 }}
+                          animate={{ opacity: 1, x: 0 }}
+                          whileHover={{ y: -2 }}
+                          transition={{
+                            layout: { duration: 0.24, ease: MM_EASE },
+                            duration: 0.28,
+                            delay: 0.18 + idx * 0.06,
+                            ease: MM_EASE,
+                          }}
+                          className={`flex flex-col gap-1.5 px-3 lg:px-gutter-md py-2.5 rounded border transition-colors duration-200 hover:shadow-sm ${
                             isCancelled
                               ? "bg-light-warning-container border-light-warning"
                               : isCurrent
@@ -686,107 +880,191 @@ export default function StudentDashboardPage() {
                                 : "bg-light-surface-subtle border-light-outline-variant"
                           }`}
                         >
-                          <div className="flex items-center gap-gutter-sm min-w-0">
-                            <span
-                              className={`material-symbols-outlined text-body-lg ${
-                                isCurrent
-                                  ? "text-light-on-success-container"
-                                  : "text-light-on-surface-variant"
-                              }`}
-                              aria-hidden="true"
-                            >
-                              {row.icon}
-                            </span>
-                            <div className="flex flex-col min-w-0">
-                              <span className="font-label text-label-lg text-light-on-surface">
-                                {row.title}
-                              </span>
-                              <span className="font-label text-label-md text-light-on-surface-variant tabular-nums">
-                                {isCancelled
-                                  ? `Cancelled (+${formatInr(mealStatus?.refundPaise ?? 0)})`
-                                  : mealStatus
-                                    ? `Cut-off ${formatIstDateTime(new Date(mealStatus.cutoffUtc))}`
-                                    : "Scheduled"}
-                              </span>
+                          <div className="flex items-center justify-between gap-gutter-sm">
+                            <div className="flex items-center gap-gutter-sm min-w-0">
+                              <motion.span
+                                className={`material-symbols-outlined text-body-lg ${
+                                  isCurrent
+                                    ? "text-light-on-success-container"
+                                    : "text-light-on-surface-variant"
+                                }`}
+                                aria-hidden="true"
+                                animate={
+                                  showLiveTimeline && !isCancelled
+                                    ? { scale: [1, 1.1, 1] }
+                                    : undefined
+                                }
+                                transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
+                              >
+                                {row.icon}
+                              </motion.span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-label text-label-lg text-light-on-surface inline-flex items-center gap-1.5">
+                                  <span>{row.title}</span>
+                                  {showLiveTimeline && !isCancelled && (
+                                    <span className="text-[11px] font-semibold text-light-success">
+                                      • Live
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-label text-label-md text-light-on-surface-variant tabular-nums">
+                                  {isCancelled
+                                    ? `Cancelled (+${formatInr(mealStatus?.refundPaise ?? 0)})`
+                                    : mealStatus
+                                      ? `Cut-off ${formatIstDateTime(new Date(mealStatus.cutoffUtc))}`
+                                      : "Scheduled"}
+                                </span>
+                              </div>
                             </div>
+
+                            {canCancel ? (
+                              <motion.button
+                                type="button"
+                                whileHover={{ scale: 1.03 }}
+                                whileTap={{ scale: 0.95 }}
+                                disabled={cancellingMeal === row.type}
+                                onClick={() => void handleToggleMeal(row.type, isCancelled)}
+                                className={
+                                  isCancelled
+                                    ? "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-md shrink-0 shadow-xs transition"
+                                    : "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-primary-soft text-light-on-primary-soft font-label text-label-md hover:bg-light-error-container shrink-0 transition"
+                                }
+                              >
+                                {cancellingMeal === row.type && (
+                                  <span
+                                    className="material-symbols-outlined text-body-md animate-spin-icon"
+                                    aria-hidden="true"
+                                  >
+                                    progress_activity
+                                  </span>
+                                )}
+                                <span>{isCancelled ? "Undo" : "Cancel"}</span>
+                              </motion.button>
+                            ) : (
+                              <span className="font-label text-label-sm lg:text-label-md px-2.5 py-0.5 rounded-full bg-light-surface text-light-on-surface shrink-0">
+                                {isCancelled ? "Cancelled" : showLiveTimeline ? "Active" : "Closed"}
+                              </span>
+                            )}
                           </div>
 
-                          {canCancel ? (
-                            <button
-                              type="button"
-                              disabled={cancellingMeal === row.type}
-                              onClick={() => void handleToggleMeal(row.type, isCancelled)}
-                              className={
-                                isCancelled
-                                  ? "px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-md shrink-0"
-                                  : "px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-primary-soft text-light-on-primary-soft font-label text-label-md hover:bg-light-error-container shrink-0"
-                              }
+                          {showLiveTimeline && !isCancelled && (
+                            <div
+                              className="h-1 w-full overflow-hidden rounded-full bg-light-surface/70"
+                              aria-label={`${row.type.toLowerCase()} serving window progress`}
                             >
-                              {isCancelled ? "Undo" : "Cancel"}
-                            </button>
-                          ) : (
-                            <span className="font-label text-label-sm lg:text-label-md px-2.5 py-0.5 rounded-full bg-light-surface text-light-on-surface shrink-0">
-                              {isCancelled ? "Cancelled" : isCurrent ? "Active" : "Closed"}
-                            </span>
+                              <motion.div
+                                initial={{ width: 0 }}
+                                animate={{ width: `${mealWindow.progressPct}%` }}
+                                transition={{ duration: 0.8, ease: MM_EASE }}
+                                className="h-full rounded-full bg-light-success"
+                              />
+                            </div>
                           )}
-                        </div>
+                        </motion.div>
                       );
                     })}
                   </div>
-                </article>
+                </motion.article>
 
                 {/* Right: Today's Menu Preview */}
-                <article className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+                <motion.article
+                  initial={{ opacity: 0, y: 14 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.34, delay: 0.2, ease: MM_EASE }}
+                  className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
+                >
                   <header className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-xs lg:pb-gutter-sm">
                     <h2 className="font-headline text-headline-sm text-light-on-surface mm-headline-slide">
                       Today&apos;s Menu
                     </h2>
                     <div className="inline-flex rounded bg-light-surface-subtle p-0.5 border border-light-outline-variant">
-                      {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setActiveMenuTab(m)}
-                          className={
-                            activeMenuTab === m
-                              ? "px-2.5 py-0.5 rounded bg-light-surface text-light-on-surface font-label text-label-sm shadow-sm"
-                              : "px-2.5 py-0.5 rounded text-light-on-surface-variant font-label text-label-sm"
-                          }
-                        >
-                          {m.charAt(0) + m.slice(1).toLowerCase()}
-                        </button>
-                      ))}
+                      {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => {
+                        const selected = activeMenuTab === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setActiveMenuTab(m)}
+                            className={`relative px-2.5 py-0.5 rounded font-label text-label-sm transition-colors duration-200 ${
+                              selected
+                                ? "text-light-on-surface"
+                                : "text-light-on-surface-variant hover:text-light-on-surface"
+                            }`}
+                          >
+                            {selected && (
+                              <motion.span
+                                layoutId="dashboard-menu-tab-pill"
+                                transition={MM_SPRING}
+                                className="absolute inset-0 rounded bg-light-surface shadow-sm"
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="relative z-10">
+                              {m.charAt(0) + m.slice(1).toLowerCase()}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </header>
 
-                  <ul className="grid grid-cols-1 gap-gutter-xs flex-1">
-                    {selectedDishes.length > 0 ? (
-                      selectedDishes.map((dish, idx) => (
-                        <li
-                          key={idx}
-                          className="px-3 py-2 rounded bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface flex items-center justify-between"
-                        >
-                          <span>{dish}</span>
-                          <span className="font-label text-label-sm text-light-success">Veg</span>
-                        </li>
-                      ))
-                    ) : (
-                      <li className="px-3 py-4 rounded bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface-variant text-center">
-                        Menu not published yet for this meal.
-                      </li>
-                    )}
-                  </ul>
+                  <div className="flex-1">
+                    <AnimatePresence mode="wait">
+                      <motion.ul
+                        key={activeMenuTab}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -6 }}
+                        transition={{ duration: 0.2, ease: MM_EASE }}
+                        className="grid grid-cols-1 gap-gutter-xs"
+                      >
+                        {selectedDishes.length > 0 ? (
+                          selectedDishes.map((dish, idx) => (
+                            <motion.li
+                              key={`${activeMenuTab}-${dish}`}
+                              initial={{ opacity: 0, x: -6 }}
+                              animate={{ opacity: 1, x: 0 }}
+                              transition={{ delay: idx * 0.04, duration: 0.2, ease: MM_EASE }}
+                              whileHover={{ x: 2, y: -1 }}
+                              className="group px-3 py-2 rounded bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface flex items-center justify-between gap-2 transition-shadow hover:shadow-xs hover:bg-light-surface"
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <DishVisualThumb dishName={dish} />
+                                <span className="truncate">{dish}</span>
+                              </div>
+                              <span className="font-label text-label-sm text-light-success shrink-0">
+                                Veg
+                              </span>
+                            </motion.li>
+                          ))
+                        ) : (
+                          <li className="px-3 py-4 rounded bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface-variant text-center">
+                            Menu not published yet for this meal.
+                          </li>
+                        )}
+                      </motion.ul>
+                    </AnimatePresence>
+                  </div>
 
-                  <Link
-                    href="/menu"
-                    className="inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-md text-light-primary hover:bg-light-surface-container-low"
+                  <motion.div
+                    whileHover={{ y: -1 }}
+                    whileTap={{ scale: 0.985 }}
+                    transition={MM_SPRING}
                   >
-                    <span>View Full 14-Day Rotating Menu</span>
-                    <span className="material-symbols-outlined text-body-md" aria-hidden="true">
-                      arrow_forward
-                    </span>
-                  </Link>
-                </article>
+                    <Link
+                      href="/menu"
+                      className="group w-full inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-md text-light-primary hover:bg-light-surface-container-low transition"
+                    >
+                      <span>View Full 14-Day Rotating Menu</span>
+                      <span
+                        className="material-symbols-outlined text-body-md transition-transform duration-200 group-hover:translate-x-1"
+                        aria-hidden="true"
+                      >
+                        arrow_forward
+                      </span>
+                    </Link>
+                  </motion.div>
+                </motion.article>
               </section>
             </>
           )}

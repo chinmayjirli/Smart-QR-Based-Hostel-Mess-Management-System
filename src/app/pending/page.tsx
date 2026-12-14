@@ -4,6 +4,11 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus } from "@prisma/client";
 import { StudentShell } from "@/components/layout/student-shell";
+import {
+  useRealtimeEvent,
+  useRealtimeResync,
+  useRealtimeStatus,
+} from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { formatIstDateTime } from "@/lib/time/ist";
 
@@ -35,7 +40,20 @@ function resolvePollMs(demoMode: boolean): number {
 }
 
 export default function PendingStatusPage() {
+  return (
+    <StudentShell
+      approved={false}
+      mobileBg="/images/pending-mobile-bg.png"
+      desktopBg="/images/pending-desktop-bg.png"
+    >
+      <PendingStatusContent />
+    </StudentShell>
+  );
+}
+
+function PendingStatusContent() {
   const router = useRouter();
+  const { status: realtimeStatus } = useRealtimeStatus();
   const [data, setData] = useState<StudentStatusPayload | null>(null);
   const [demoMode, setDemoMode] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -100,8 +118,28 @@ export default function PendingStatusPage() {
     }
   }, [router]);
 
+  useRealtimeEvent(
+    [
+      "student.approved",
+      "student.rejected",
+      "student.rejection_reversed",
+      "student.suspended",
+      "student.unsuspended",
+      "student.registered",
+      "student.email_verified",
+      "notification.created",
+    ],
+    () => {
+      void fetchStatus();
+    }
+  );
+
+  useRealtimeResync(() => {
+    void fetchStatus();
+  });
+
   useEffect(() => {
-    const baseMs = resolvePollMs(demoMode);
+    const baseMs = realtimeStatus === "live" ? 30_000 : resolvePollMs(demoMode);
     let cancelled = false;
 
     const stopPolling = () => {
@@ -150,7 +188,7 @@ export default function PendingStatusPage() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("focus", onFocus);
     };
-  }, [demoMode, fetchStatus]);
+  }, [demoMode, fetchStatus, realtimeStatus]);
 
   const handleReapply = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -180,11 +218,7 @@ export default function PendingStatusPage() {
   };
 
   return (
-    <StudentShell
-      approved={false}
-      mobileBg="/images/pending-mobile-bg.png"
-      desktopBg="/images/pending-desktop-bg.png"
-    >
+    <>
       {loading ? (
         <div className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-lg text-center font-body text-body-md text-light-on-surface-variant shadow-sm">
           Loading your MessMate status...
@@ -404,6 +438,6 @@ export default function PendingStatusPage() {
           )}
         </div>
       ) : null}
-    </StudentShell>
+    </>
   );
 }

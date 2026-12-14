@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, PaymentMode, PlanType } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -231,6 +232,22 @@ export default function AdminStudentsPage() {
 
   return (
     <AdminShell>
+      <RealtimeBridge
+        events={[
+          "student.registered",
+          "student.email_verified",
+          "student.reapplied",
+          "student.approved",
+          "student.rejected",
+          "student.rejection_reversed",
+          "student.suspended",
+          "student.unsuspended",
+          "subscription.updated",
+          "refund.paid",
+        ]}
+        onEvent={() => void loadStudents()}
+        onResync={() => void loadStudents()}
+      />
       <div className="space-y-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-light-outline-variant pb-4">
           <div>

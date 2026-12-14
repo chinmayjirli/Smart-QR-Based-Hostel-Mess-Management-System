@@ -25,6 +25,7 @@
     "db:demo-seed": "tsx prisma/demo-seed.ts",
     "db:demo-reset": "tsx prisma/demo-reset.ts",
     "demo:seed": "tsx prisma/demo-seed.ts",
+    "demo:cleanup-students": "tsx prisma/cleanup-students.ts",
     "demo:reset": "tsx prisma/demo-reset.ts",
     "demo:verify": "tsx prisma/demo-verify.ts",
     "menu:update": "tsx prisma/update-menu.ts"
@@ -42,6 +43,7 @@
     "jspdf-autotable": "^5.0.9",
     "jsqr": "^1.4.0",
     "lucide-react": "^0.511.0",
+    "motion": "^15.0.2",
     "next": "^15.3.2",
     "nodemailer": "^10.6.3",
     "qrcode": "^1.5.4",

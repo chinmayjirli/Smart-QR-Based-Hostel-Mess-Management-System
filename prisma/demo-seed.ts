@@ -23,7 +23,6 @@ import {
 import {
   approvePendingStudent,
   rejectPendingStudent,
-  suspendStudent,
 } from "../src/services/approval.service";
 import { registerStudent, verifyRegistrationOtp } from "../src/services/auth.service";
 import {
@@ -75,21 +74,20 @@ async function writeLocalCredentialsFile(
     "",
     `Generated on IST Date: ${nowIst}`,
     "",
-    "## Admin Accounts (OTP required on every login — also shown in Admin Demo OTP Helper)",
+    "## Admin Accounts (OTP required on every login)",
     `- Primary Admin: \`${primaryAdminEmail}\` / \`${primaryAdminPassword}\``,
     `- Co-Warden Admin: \`${SECOND_ADMIN_EMAIL}\` / \`${SECOND_ADMIN_PASSWORD}\``,
     "",
     "## Sample Student Accounts (Password for all seeded students: `DemoStudent123!`)",
-    "- Active Approved (`MESS-0023` Monthly): `eshwar.chavan@students.example.com`",
-    "- Active Approved (`MESS-0028` Semester): `lakshmi.upadhyay@students.example.com`",
-    "- Active Approved (`MESS-0045` Year): `suresh.kulkarni2@students.example.com`",
-    "- Expiring Within 5 Days (`MESS-0012`..`MESS-0017`): `harish.reddy@students.example.com`",
-    "- In Grace Period (`MESS-0007`..`MESS-0011`): `niharika.pai@students.example.com`",
-    "- Expired Past Grace (`MESS-0003`..`MESS-0006`): `pooja.nadkarni@students.example.com`",
-    "- Pending (>24h): `aarav.kulkarni@students.example.com`",
-    "- Pending (Recent): `diya.deshmukh@students.example.com`, `rohan.patil@students.example.com`",
-    "- Rejected (Payment not received): `ananya.hegde@students.example.com`",
-    "- Suspended (`MESS-0001`): `sneha.bhat@students.example.com`",
+    "- Active Approved (`MESS-0001` Year): `aarav.patil@example.com` (USN: `2BA23CS001`)",
+    "- Active Approved (`MESS-0006` Semester): `manoj.savadi@example.com`",
+    "- Active Approved (`MESS-0019` Monthly): `darshan.meti@example.com`",
+    "- Expiring Within 5 Days (`MESS-0024`..`MESS-0027`): `harish.reddy@example.com`",
+    "- In Grace Period (`MESS-0028`..`MESS-0031`): `niharika.pai@example.com`",
+    "- Expired Past Grace (`MESS-0032`..`MESS-0035`): `pooja.nadkarni@example.com`",
+    "- Pending (>24h): `diya.deshmukh@example.com`, `rohan.joshi@example.com`, `sneha.bhat@example.com`",
+    "- Pending (Recent): `vikram.rao@example.com`, `priya.jadhav@example.com`",
+    "- Rejected (Payment not received): `ananya.hegde@example.com`",
     "",
     "## Guide Live Registration Sample Photos",
     "- `demo-assets/sample-student-1.png`",
@@ -127,8 +125,9 @@ export async function seedDemoDataset(
 
   await ensureDemoAssets(rootDir);
 
+  const demoEmails = DEMO_STUDENTS.map((s) => s.email.toLowerCase());
   const existingSeedCount = await prisma.user.count({
-    where: { role: Role.STUDENT, email: { endsWith: "@students.example.com" } },
+    where: { role: Role.STUDENT, email: { in: demoEmails } },
   });
   if (existingSeedCount >= DEMO_STUDENTS.length) {
     const credsFile = await writeLocalCredentialsFile(
@@ -143,6 +142,13 @@ export async function seedDemoDataset(
       photosGenerated: 0,
       credentialsFile: credsFile,
     };
+  }
+
+  const totalExistingStudents = await prisma.studentProfile.count();
+  if (totalExistingStudents > 0) {
+    throw new Error(
+      `Refusing to seed fresh demo students while ${totalExistingStudents} existing student record(s) exist. Run "npm run demo:cleanup-students -- --confirm" first.`
+    );
   }
 
   // 1. Ensure 2 Admin accounts (Primary from env + Co-Warden)
@@ -174,10 +180,10 @@ export async function seedDemoDataset(
     },
   });
 
-  // 2. Ensure Plans, MealSettings, and Active Term covering the full history + plan horizons
+  // 2. Ensure Plans, MealSettings, and Active Term exist WITHOUT overwriting existing admin config
   const monthlyPlan = await prisma.plan.upsert({
     where: { type: PlanType.MONTHLY },
-    update: { durationDays: 30, feePaise: 300000, graceDays: 5, isActive: true },
+    update: {},
     create: {
       type: PlanType.MONTHLY,
       name: "Monthly Mess Plan",
@@ -188,7 +194,7 @@ export async function seedDemoDataset(
   });
   const semesterPlan = await prisma.plan.upsert({
     where: { type: PlanType.SEMESTER },
-    update: { durationDays: 150, feePaise: 1400000, graceDays: 5, isActive: true },
+    update: {},
     create: {
       type: PlanType.SEMESTER,
       name: "Semester Mess Plan",
@@ -199,7 +205,7 @@ export async function seedDemoDataset(
   });
   const yearPlan = await prisma.plan.upsert({
     where: { type: PlanType.YEAR },
-    update: { durationDays: 300, feePaise: 2600000, graceDays: 5, isActive: true },
+    update: {},
     create: {
       type: PlanType.YEAR,
       name: "Annual Mess Plan",
@@ -209,45 +215,48 @@ export async function seedDemoDataset(
     },
   });
 
-  const settingEffectiveFrom = addIstDays(todayIst, -200);
-  await prisma.mealSetting.upsert({
-    where: { effectiveFrom: settingEffectiveFrom },
-    update: {},
-    create: {
-      effectiveFrom: settingEffectiveFrom,
-      breakfastStartMin: 450,
-      breakfastEndMin: 630,
-      lunchStartMin: 750,
-      lunchEndMin: 900,
-      dinnerStartMin: 1200,
-      dinnerEndMin: 1290,
-      cutoffMinutesBefore: 240,
-      guestCutoffMinutesBefore: 120,
-      maxGuestsPerHostPerMeal: 3,
-      refundValuePaise: 4000,
-      guestMealFeePaise: 6000,
-      defaultPlanType: PlanType.MONTHLY,
-      emailAdminOnNewReg: false,
-      createdById: admin1.id,
-    },
+  const existingMealSetting = await prisma.mealSetting.findFirst({
+    orderBy: { effectiveFrom: "desc" },
   });
-
-  await prisma.auditLog.create({
-    data: {
-      actorId: admin1.id,
-      actorRole: Role.ADMIN,
-      action: "MEAL_SETTINGS_UPDATED",
-      targetType: "MealSetting",
-      targetId: settingEffectiveFrom,
-      afterJson: {
+  if (!existingMealSetting) {
+    const settingEffectiveFrom = addIstDays(todayIst, -200);
+    await prisma.mealSetting.create({
+      data: {
         effectiveFrom: settingEffectiveFrom,
+        breakfastStartMin: 450,
+        breakfastEndMin: 630,
+        lunchStartMin: 750,
+        lunchEndMin: 900,
+        dinnerStartMin: 1200,
+        dinnerEndMin: 1290,
+        cutoffMinutesBefore: 240,
+        guestCutoffMinutesBefore: 120,
+        maxGuestsPerHostPerMeal: 3,
         refundValuePaise: 4000,
         guestMealFeePaise: 6000,
+        defaultPlanType: PlanType.MONTHLY,
+        emailAdminOnNewReg: false,
+        createdById: admin1.id,
       },
-      ipAddress: "127.0.0.1",
-      createdAt: istDateTimeToUtcDate(addIstDays(todayIst, -35), 9 * 60),
-    },
-  });
+    });
+
+    await prisma.auditLog.create({
+      data: {
+        actorId: admin1.id,
+        actorRole: Role.ADMIN,
+        action: "MEAL_SETTINGS_UPDATED",
+        targetType: "MealSetting",
+        targetId: settingEffectiveFrom,
+        afterJson: {
+          effectiveFrom: settingEffectiveFrom,
+          refundValuePaise: 4000,
+          guestMealFeePaise: 6000,
+        },
+        ipAddress: "127.0.0.1",
+        createdAt: istDateTimeToUtcDate(addIstDays(todayIst, -35), 9 * 60),
+      },
+    });
+  }
 
   const termStart = addIstDays(todayIst, -180);
   const termEnd = addIstDays(todayIst, 300);
@@ -264,12 +273,15 @@ export async function seedDemoDataset(
       },
     }));
 
-  // 3. Seed Finalized 14-Day Rotating Hostel Mess Menu (Week 1 & Week 2 -> repeats in Weeks 3 & 4)
-  await syncFinalized14DayMenu({
-    adminUserId: admin1.id,
-    anchorDate: FINALIZED_MENU_ANCHOR_DATE,
-    clearWeeklyTemplates: true,
-  });
+  // 3. Preserve existing 14-day finalized menu & overrides; populate only if missing
+  const existingMenuCycles = await prisma.menuCycle.count();
+  if (existingMenuCycles < 42) {
+    await syncFinalized14DayMenu({
+      adminUserId: admin1.id,
+      anchorDate: FINALIZED_MENU_ANCHOR_DATE,
+      clearWeeklyTemplates: true,
+    });
+  }
 
   // 4. Seed Photos & Register/Verify all 50 Students via real services
   const skipPhotoImage = await renderInitialsAvatarBuffer("MessMate Demo", 0, "jpeg");
@@ -299,11 +311,11 @@ export async function seedDemoDataset(
 
     const submitTime =
       spec.bucket === "PENDING_OLD"
-        ? new Date(now.getTime() - 36 * 60 * 60 * 1000)
+        ? new Date(now.getTime() - (30 + (spec.index % 5) * 3) * 60 * 60 * 1000)
         : spec.bucket === "PENDING_RECENT"
-          ? new Date(now.getTime() - (spec.index === 1 ? 3 * 60 : 35) * 60 * 1000)
+          ? new Date(now.getTime() - (3 + (spec.index - 38) * 6) * 60 * 1000)
           : istDateTimeToUtcDate(
-              addIstDays(todayIst, spec.bucket === "REJECTED" ? -5 - spec.index : -32),
+              addIstDays(todayIst, spec.bucket === "REJECTED" ? -5 - (spec.index % 10) : -32),
               10 * 60 + spec.index
             );
 
@@ -377,7 +389,7 @@ export async function seedDemoDataset(
       continue;
     }
 
-    // 45 Students Approved sequentially -> MESS-0001 .. MESS-0045
+    // 35 Students Approved sequentially -> MESS-0001 .. MESS-0035
     const planType = spec.planType ?? PlanType.MONTHLY;
     const planRecord =
       planType === PlanType.YEAR
@@ -411,9 +423,6 @@ export async function seedDemoDataset(
       clock: createFixedClock(approveTime),
     });
 
-    const suspendedIstDate =
-      spec.bucket === "SUSPENDED" ? addIstDays(todayIst, spec.index === 5 ? -4 : -2) : null;
-
     runtimes.push({
       spec,
       userId: reg.userId,
@@ -422,7 +431,7 @@ export async function seedDemoDataset(
       startDate: subscription.startDate,
       endDate: subscription.endDate,
       feePaise: subscription.amountPaidPaise,
-      suspendedIstDate,
+      suspendedIstDate: null,
     });
   }
 
@@ -435,10 +444,10 @@ export async function seedDemoDataset(
 
   // 4 students with 3-5 day multi-day leave blocks (all strictly before cut-off)
   const blockStudents = [
-    approvedRuntimes[17]!,
-    approvedRuntimes[21]!,
-    approvedRuntimes[28]!,
-    approvedRuntimes[35]!,
+    approvedRuntimes[2]!,
+    approvedRuntimes[7]!,
+    approvedRuntimes[12]!,
+    approvedRuntimes[18]!,
   ];
   for (let bIdx = 0; bIdx < blockStudents.length; bIdx++) {
     const bs = blockStudents[bIdx]!;
@@ -466,31 +475,13 @@ export async function seedDemoDataset(
     }
   }
 
-  // Chronological day-by-day simulation (-29 .. 0): cancellations, QR passes, snapshots, guests, and suspension cut-overs
-  const suspendedAtOffset: Record<number, SeededStudentRuntime[]> = {};
-  for (const rt of approvedRuntimes) {
-    if (rt.suspendedIstDate) {
-      const idx = rt.spec.index === 5 ? -4 : -2;
-      suspendedAtOffset[idx] = suspendedAtOffset[idx] ?? [];
-      suspendedAtOffset[idx]!.push(rt);
-    }
-  }
+  // Chronological day-by-day simulation (-29 .. 0): cancellations, QR passes, snapshots, and guests
+  const activePool = approvedRuntimes.filter((r) => r.spec.bucket === "ACTIVE");
 
   for (let dayOffset = -29; dayOffset <= 0; dayOffset++) {
     const mealDate = addIstDays(todayIst, dayOffset);
     const dow = getIstDayOfWeek(mealDate);
     const isWeekend = dow === 0 || dow === 6;
-
-    // Suspend students whose suspension occurred at start of this IST day
-    for (const sRt of suspendedAtOffset[dayOffset] ?? []) {
-      await suspendStudent({
-        profileId: sRt.profileId,
-        adminUserId: admin1.id,
-        reason: sRt.spec.reason ?? "Suspended by warden",
-        ipAddress: "10.0.1.10",
-        clock: createFixedClock(istDateTimeToUtcDate(mealDate, 1 * 60)),
-      });
-    }
 
     const cancelledRowsThisDay: Array<{
       studentId: string;
@@ -555,8 +546,8 @@ export async function seedDemoDataset(
     }
 
     // Un-cancel 3 meals through real service cleanly before cut-off
-    if (dayOffset === -10 || dayOffset === -5) {
-      const targetRt = approvedRuntimes[23 + Math.abs(dayOffset % 3)]!;
+    if ((dayOffset === -10 || dayOffset === -5) && activePool.length > 0) {
+      const targetRt = activePool[Math.abs(dayOffset) % activePool.length]!;
       const md = mealDate;
       const mt = MealType.DINNER;
       const key = `${targetRt.profileId}:${md}:${mt}`;
@@ -573,8 +564,8 @@ export async function seedDemoDataset(
     }
 
     // Pre-booked & walk-in Guests (~25 guests over 30 days)
-    if (dayOffset < 0 && Math.abs(dayOffset) % 2 === 0) {
-      const host = approvedRuntimes[(22 + Math.abs(dayOffset)) % approvedRuntimes.length]!;
+    if (dayOffset < 0 && Math.abs(dayOffset) % 2 === 0 && approvedRuntimes.length > 0) {
+      const host = approvedRuntimes[(Math.abs(dayOffset) * 3) % approvedRuntimes.length]!;
       if (
         host.startDate &&
         host.endDate &&
@@ -708,7 +699,7 @@ export async function seedDemoDataset(
         } else {
           // Completed meal window (past 29 days OR earlier meal today)
           // ~88% SERVED, ~9% NO_SHOW, ~3% REVOKED (paired with admin late-cancel)
-          if (roll < 3 && dayOffset < -1 && rIdx >= 22 && !adminLateCancelSet.has(key)) {
+          if (roll < 3 && dayOffset < -1 && rIdx >= 5 && rIdx <= 22 && !adminLateCancelSet.has(key)) {
             adminLateCancelSet.add(key);
             const lateCancelAt = new Date(schedule.cutoffUtc.getTime() + 45 * 60 * 1000);
             await prisma.cancellation.create({

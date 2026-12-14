@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { buildSecurityHeadersConfig } from "./src/lib/security/headers";
+import { buildPwaHeadersConfig, buildSecurityHeadersConfig } from "./src/lib/security/headers";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
@@ -8,7 +8,8 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   async headers() {
-    return buildSecurityHeadersConfig(process.env.NODE_ENV === "production");
+    const isProd = process.env.NODE_ENV === "production";
+    return [...buildSecurityHeadersConfig(isProd), ...buildPwaHeadersConfig(isProd)];
   },
 };
 

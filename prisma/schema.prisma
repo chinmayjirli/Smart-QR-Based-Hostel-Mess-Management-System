@@ -407,19 +407,44 @@ model Rating {
 }
 
 model Complaint {
-  id            String         @id @default(cuid())
-  studentId     String         @map("student_id")
+  id            String          @id @default(cuid())
+  studentId     String          @map("student_id")
   subject       String
   message       String
-  isReadByAdmin Boolean        @default(false) @map("is_read_by_admin")
-  readAt        DateTime?      @map("read_at")
-  readById      String?        @map("read_by_id")
-  createdAt     DateTime       @default(now()) @map("created_at")
+  status        ComplaintStatus @default(OPEN)
+  adminResponse String?         @map("admin_response")
+  resolvedAt    DateTime?       @map("resolved_at")
+  resolvedById  String?         @map("resolved_by_id")
+  isReadByAdmin Boolean         @default(false) @map("is_read_by_admin")
+  readAt        DateTime?       @map("read_at")
+  readById      String?         @map("read_by_id")
+  createdAt     DateTime        @default(now()) @map("created_at")
 
-  student       StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  student       StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
 
   @@index([isReadByAdmin, createdAt])
+  @@index([studentId, createdAt])
   @@map("complaints")
+}
+
+enum ComplaintStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+}
+
+model RealtimeEvent {
+  seq         Int      @id @default(autoincrement())
+  channel     String
+  eventType   String   @map("event_type")
+  entityType  String   @map("entity_type")
+  entityId    String   @map("entity_id")
+  payloadJson Json     @map("payload_json")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([channel, seq])
+  @@index([createdAt])
+  @@map("realtime_events")
 }
 
 model RecipeCache {

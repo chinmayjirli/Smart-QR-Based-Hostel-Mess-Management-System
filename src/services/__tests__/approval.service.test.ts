@@ -50,7 +50,8 @@ vi.mock("@/lib/db/prisma", () => ({
         },
         subscription: {
           findUnique: vi.fn(async ({ where }: { where: { id: string } }) => {
-            return mockSubscriptions.get(where.id) ?? null;
+            const sub = mockSubscriptions.get(where.id);
+            return sub ? { ...sub, student: { userId: mockProfileState.userId } } : null;
           }),
           update: vi.fn(
             async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
@@ -68,6 +69,13 @@ vi.mock("@/lib/db/prisma", () => ({
         },
         user: {
           findMany: vi.fn(async () => []),
+        },
+        realtimeEvent: {
+          create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({
+            seq: Math.floor(Math.random() * 10000) + 1,
+            createdAt: new Date(),
+            ...data,
+          })),
         },
       };
       return cb(tx);

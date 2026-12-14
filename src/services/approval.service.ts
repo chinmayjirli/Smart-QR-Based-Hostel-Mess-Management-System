@@ -15,6 +15,7 @@ import {
   UnauthorizedError,
 } from "@/lib/errors";
 import { encryptPhone, verifyPassword } from "@/lib/security/crypto";
+import { adminChannel, studentChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
@@ -22,6 +23,10 @@ import { planRepository } from "@/repositories/plan.repository";
 import { studentRepository } from "@/repositories/student.repository";
 import { userRepository } from "@/repositories/user.repository";
 import { notifyActiveAdminsOfRegistration } from "@/services/notification.service";
+import {
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventsInTx,
+} from "@/services/realtime.service";
 
 export const PENDING_HIGHLIGHT_MS = 24 * 60 * 60 * 1000;
 
@@ -56,7 +61,7 @@ export async function approvePendingStudent(input: {
 }) {
   const now = resolveNow(input.clock, input.now);
 
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({
       where: { id: input.profileId },
       include: { user: true },
@@ -107,7 +112,7 @@ export async function approvePendingStudent(input: {
       tx
     );
 
-    await tx.notification.create({
+    const notif = await tx.notification.create({
       data: {
         userId: existing.userId,
         type: "APPROVAL",
@@ -146,8 +151,52 @@ export async function approvePendingStudent(input: {
       tx
     );
 
-    return { messId, subscription };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "student.approved",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: {
+          messId,
+          planType: subscription.planType,
+          startDate: subscription.startDate,
+          endDate: subscription.endDate,
+        },
+        createdAt: now,
+      },
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "APPROVAL",
+          title: notif.title,
+          body: notif.body,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "student.approved",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: {
+          profileId: existing.id,
+          messId,
+          planType: subscription.planType,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { outcome: { messId, subscription }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function rejectPendingStudent(input: {
@@ -160,7 +209,7 @@ export async function rejectPendingStudent(input: {
   clock?: Clock;
 }) {
   const now = resolveNow(input.clock, input.now);
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
       throw new NotFoundError("Student profile not found.");
@@ -189,7 +238,7 @@ export async function rejectPendingStudent(input: {
       );
     }
 
-    await tx.notification.create({
+    const notif = await tx.notification.create({
       data: {
         userId: existing.userId,
         type: "REJECTION",
@@ -223,8 +272,49 @@ export async function rejectPendingStudent(input: {
       tx
     );
 
-    return { rejected: true, releasedUsn: input.releaseUsn };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "student.rejected",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: {
+          reason: input.reason.trim(),
+          releasedUsn: input.releaseUsn,
+        },
+        createdAt: now,
+      },
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "REJECTION",
+          title: notif.title,
+          body: notif.body,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "student.rejected",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: {
+          profileId: existing.id,
+          releasedUsn: input.releaseUsn,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { outcome: { rejected: true, releasedUsn: input.releaseUsn }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function reverseStudentRejection(input: {
@@ -232,7 +322,7 @@ export async function reverseStudentRejection(input: {
   adminUserId: string;
   ipAddress: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
       throw new NotFoundError("Student profile not found.");
@@ -279,8 +369,28 @@ export async function reverseStudentRejection(input: {
       tx
     );
 
-    return { approvalStatus: ApprovalStatus.PENDING };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "student.rejection_reversed",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { approvalStatus: ApprovalStatus.PENDING },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "student.rejection_reversed",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { profileId: existing.id, approvalStatus: ApprovalStatus.PENDING },
+      },
+    ]);
+
+    return { outcome: { approvalStatus: ApprovalStatus.PENDING }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function suspendStudent(input: {
@@ -292,7 +402,7 @@ export async function suspendStudent(input: {
   clock?: Clock;
 }) {
   const now = resolveNow(input.clock, input.now);
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
       throw new NotFoundError("Student profile not found.");
@@ -306,6 +416,17 @@ export async function suspendStudent(input: {
       data: {
         approvalStatus: ApprovalStatus.SUSPENDED,
         suspensionReason: input.reason.trim(),
+      },
+    });
+
+    const notif = await tx.notification.create({
+      data: {
+        userId: existing.userId,
+        type: "ACCOUNT_SUSPENDED",
+        title: "Account Suspended",
+        body: `Your mess account was suspended: ${input.reason.trim()}`,
+        payloadJson: { studentProfileId: existing.id },
+        channel: "IN_APP",
       },
     });
 
@@ -327,8 +448,43 @@ export async function suspendStudent(input: {
       tx
     );
 
-    return { approvalStatus: ApprovalStatus.SUSPENDED };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "student.suspended",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { reason: input.reason.trim() },
+        createdAt: now,
+      },
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "ACCOUNT_SUSPENDED",
+          title: notif.title,
+          body: notif.body,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "student.suspended",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { profileId: existing.id },
+        createdAt: now,
+      },
+    ]);
+
+    return { outcome: { approvalStatus: ApprovalStatus.SUSPENDED }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function unsuspendStudent(input: {
@@ -336,7 +492,7 @@ export async function unsuspendStudent(input: {
   adminUserId: string;
   ipAddress: string;
 }) {
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const existing = await tx.studentProfile.findUnique({ where: { id: input.profileId } });
     if (!existing) {
       throw new NotFoundError("Student profile not found.");
@@ -350,6 +506,17 @@ export async function unsuspendStudent(input: {
       data: {
         approvalStatus: ApprovalStatus.APPROVED,
         suspensionReason: null,
+      },
+    });
+
+    const notif = await tx.notification.create({
+      data: {
+        userId: existing.userId,
+        type: "ACCOUNT_UNSUSPENDED",
+        title: "Account Reactivated",
+        body: "Your MessMate account suspension has been lifted.",
+        payloadJson: { studentProfileId: existing.id },
+        channel: "IN_APP",
       },
     });
 
@@ -367,8 +534,40 @@ export async function unsuspendStudent(input: {
       tx
     );
 
-    return { approvalStatus: ApprovalStatus.APPROVED };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "student.unsuspended",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { approvalStatus: ApprovalStatus.APPROVED },
+      },
+      {
+        channel: studentChannel(existing.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "ACCOUNT_UNSUSPENDED",
+          title: notif.title,
+          body: notif.body,
+        },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "student.unsuspended",
+        entityType: "StudentProfile",
+        entityId: existing.id,
+        payload: { profileId: existing.id },
+      },
+    ]);
+
+    return { outcome: { approvalStatus: ApprovalStatus.APPROVED }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function editApprovalSubscription(input: {
@@ -388,9 +587,10 @@ export async function editApprovalSubscription(input: {
     throw new UnauthorizedError("Admin password verification failed.", "REENTRY_FAILED");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const { updated, events } = await prisma.$transaction(async (tx) => {
     const subscription = await tx.subscription.findUnique({
       where: { id: input.subscriptionId },
+      include: { student: { select: { userId: true } } },
     });
     if (!subscription || subscription.studentId !== input.profileId) {
       throw new NotFoundError("Subscription record not found for this student.");
@@ -406,7 +606,7 @@ export async function editApprovalSubscription(input: {
 
     const endDate = calculatePlanEndDate(input.startDate, plan.type, plan.durationDays);
 
-    const updated = await tx.subscription.update({
+    const saved = await tx.subscription.update({
       where: { id: subscription.id },
       data: {
         planId: plan.id,
@@ -417,6 +617,17 @@ export async function editApprovalSubscription(input: {
         startDate: input.startDate,
         endDate,
         graceDays: plan.graceDays,
+      },
+    });
+
+    const notif = await tx.notification.create({
+      data: {
+        userId: subscription.student.userId,
+        type: "SUBSCRIPTION_UPDATED",
+        title: "Subscription Updated",
+        body: `Your ${saved.planType} mess plan now runs ${saved.startDate} to ${saved.endDate}.`,
+        payloadJson: { subscriptionId: saved.id, planType: saved.planType },
+        channel: "IN_APP",
       },
     });
 
@@ -436,20 +647,57 @@ export async function editApprovalSubscription(input: {
           endDate: subscription.endDate,
         },
         afterJson: {
-          planType: updated.planType,
-          amountPaidPaise: updated.amountPaidPaise,
-          paymentMode: updated.paymentMode,
-          referenceNote: updated.referenceNote,
-          startDate: updated.startDate,
-          endDate: updated.endDate,
+          planType: saved.planType,
+          amountPaidPaise: saved.amountPaidPaise,
+          paymentMode: saved.paymentMode,
+          referenceNote: saved.referenceNote,
+          startDate: saved.startDate,
+          endDate: saved.endDate,
         },
         ipAddress: input.ipAddress,
       },
       tx
     );
 
-    return updated;
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(subscription.student.userId),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: saved.id,
+        payload: {
+          action: "EDITED",
+          planType: saved.planType,
+          startDate: saved.startDate,
+          endDate: saved.endDate,
+        },
+      },
+      {
+        channel: studentChannel(subscription.student.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "SUBSCRIPTION_UPDATED",
+          title: notif.title,
+          body: notif.body,
+        },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: saved.id,
+        payload: { action: "EDITED", profileId: input.profileId },
+      },
+    ]);
+
+    return { updated: saved, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return updated;
 }
 
 export async function voidApprovalSubscription(input: {
@@ -466,9 +714,10 @@ export async function voidApprovalSubscription(input: {
     throw new UnauthorizedError("Admin password verification failed.", "REENTRY_FAILED");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const { outcome, events } = await prisma.$transaction(async (tx) => {
     const subscription = await tx.subscription.findUnique({
       where: { id: input.subscriptionId },
+      include: { student: { select: { userId: true } } },
     });
     if (!subscription || subscription.studentId !== input.profileId) {
       throw new NotFoundError("Subscription record not found for this student.");
@@ -497,6 +746,17 @@ export async function voidApprovalSubscription(input: {
       },
     });
 
+    const notif = await tx.notification.create({
+      data: {
+        userId: subscription.student.userId,
+        type: "SUBSCRIPTION_VOIDED",
+        title: "Subscription Voided",
+        body: `Your subscription was voided (${input.reason.trim()}). Current status: ${input.newStatus}.`,
+        payloadJson: { subscriptionId: subscription.id, newStatus: input.newStatus },
+        channel: "IN_APP",
+      },
+    });
+
     await auditLogRepository.insert(
       {
         actorId: input.adminUserId,
@@ -515,8 +775,44 @@ export async function voidApprovalSubscription(input: {
       tx
     );
 
-    return { voided: true };
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(subscription.student.userId),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: subscription.id,
+        payload: {
+          action: "VOIDED",
+          newStatus: input.newStatus,
+          reason: input.reason.trim(),
+        },
+      },
+      {
+        channel: studentChannel(subscription.student.userId),
+        eventType: "notification.created",
+        entityType: "Notification",
+        entityId: notif.id,
+        payload: {
+          notificationId: notif.id,
+          type: "SUBSCRIPTION_VOIDED",
+          title: notif.title,
+          body: notif.body,
+        },
+      },
+      {
+        channel: adminChannel(),
+        eventType: "subscription.updated",
+        entityType: "Subscription",
+        entityId: subscription.id,
+        payload: { action: "VOIDED", profileId: input.profileId, newStatus: input.newStatus },
+      },
+    ]);
+
+    return { outcome: { voided: true }, events: outboxEvents };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return outcome;
 }
 
 export async function reapplyRejectedStudent(input: {
@@ -527,7 +823,7 @@ export async function reapplyRejectedStudent(input: {
   phone?: string;
   ipAddress: string;
 }) {
-  const result = await prisma.$transaction(async (tx) => {
+  const { updatedProfile, studentName, studentUsn, events } = await prisma.$transaction(async (tx) => {
     const profile = await tx.studentProfile.findUnique({
       where: { userId: input.userId },
       include: { user: true },
@@ -555,7 +851,7 @@ export async function reapplyRejectedStudent(input: {
       data: { name: input.name.trim() },
     });
 
-    const updatedProfile = await tx.studentProfile.update({
+    const savedProfile = await tx.studentProfile.update({
       where: { id: profile.id },
       data: {
         usn: nextUsn,
@@ -578,26 +874,51 @@ export async function reapplyRejectedStudent(input: {
         beforeJson: { approvalStatus: profile.approvalStatus },
         afterJson: {
           approvalStatus: ApprovalStatus.PENDING,
-          roomNumber: updatedProfile.roomNumber,
+          roomNumber: savedProfile.roomNumber,
         },
         ipAddress: input.ipAddress,
       },
       tx
     );
 
+    const outboxEvents = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "student.reapplied",
+        entityType: "StudentProfile",
+        entityId: profile.id,
+        payload: {
+          profileId: profile.id,
+          name: input.name.trim(),
+          usn: nextUsn,
+          roomNumber: savedProfile.roomNumber,
+        },
+      },
+      {
+        channel: studentChannel(input.userId),
+        eventType: "student.reapplied",
+        entityType: "StudentProfile",
+        entityId: profile.id,
+        payload: { approvalStatus: ApprovalStatus.PENDING },
+      },
+    ]);
+
     return {
-      updatedProfile,
+      updatedProfile: savedProfile,
       studentName: input.name.trim(),
       studentUsn: nextUsn,
+      events: outboxEvents,
     };
   });
 
+  dispatchCommittedRealtimeEvents(events);
+
   await notifyActiveAdminsOfRegistration({
-    studentProfileId: result.updatedProfile.id,
-    studentName: result.studentName,
-    studentUsn: result.studentUsn,
+    studentProfileId: updatedProfile.id,
+    studentName,
+    studentUsn,
     isReapply: true,
   });
 
-  return result.updatedProfile;
+  return updatedProfile;
 }

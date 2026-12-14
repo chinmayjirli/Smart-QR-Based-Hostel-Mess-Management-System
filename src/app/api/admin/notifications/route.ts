@@ -42,9 +42,9 @@ export async function POST(req: NextRequest) {
     const parsed = postSchema.parse(body);
 
     if (parsed.action === "mark_all_read") {
-      await markAllNotificationsRead(user.id);
+      await markAllNotificationsRead(user.id, "ADMIN");
     } else {
-      await markNotificationRead(user.id, parsed.notificationId);
+      await markNotificationRead(user.id, parsed.notificationId, "ADMIN");
     }
 
     const summary = await getAdminNotificationSummary(user.id);

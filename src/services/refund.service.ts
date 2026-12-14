@@ -10,7 +10,16 @@ import { BadRequestError, ConflictError, NotFoundError } from "@/lib/errors";
 import { computeCappedRefundAddition } from "@/lib/money/paise";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, toIstDateString } from "@/lib/time/ist";
+import {
+  adminChannel,
+  studentChannel,
+  type RealtimeEnvelope,
+} from "@/lib/realtime/types";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
+import {
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventsInTx,
+} from "@/services/realtime.service";
 import { getActiveMealSettings } from "@/services/settings.service";
 
 export async function getTermRefundSummary(termId?: string) {
@@ -82,7 +91,9 @@ export async function markStudentRefundPaid(input: {
     throw new BadRequestError("Payment reference note is required.");
   }
 
-  return prisma.$transaction(async (tx) => {
+  const stagedEvents: RealtimeEnvelope[] = [];
+
+  const result = await prisma.$transaction(async (tx) => {
     const existing = await tx.refund.findUnique({
       where: {
         termId_studentId: {
@@ -169,8 +180,73 @@ export async function markStudentRefundPaid(input: {
       tx
     );
 
+    const notifRow = await tx.notification.create({
+      data: {
+        userId: profile.userId,
+        type: "REFUND_PAID",
+        title: "Refund marked paid",
+        body: `Your term refund of Rs ${Math.round(record.amountPaise / 100)} (${record.referenceNote}) has been marked paid.`,
+        payloadJson: {
+          refundId: record.id,
+          termId: input.termId,
+          amountPaise: record.amountPaise,
+          href: "/meals",
+        },
+        channel: "IN_APP",
+      },
+    });
+
+    stagedEvents.push(
+      ...(await recordRealtimeEventsInTx(tx, [
+        {
+          channel: studentChannel(profile.userId),
+          eventType: "notification.created",
+          entityType: "Notification",
+          entityId: notifRow.id,
+          payload: {
+            notificationId: notifRow.id,
+            targetUserId: profile.userId,
+            type: "REFUND_PAID",
+            title: notifRow.title,
+            body: notifRow.body,
+          },
+        },
+        {
+          channel: studentChannel(profile.userId),
+          eventType: "refund.paid",
+          entityType: "Refund",
+          entityId: record.id,
+          payload: {
+            studentId: profile.id,
+            userId: profile.userId,
+            termId: input.termId,
+            amountPaise: record.amountPaise,
+            status: record.status,
+            referenceNote: record.referenceNote,
+          },
+        },
+        {
+          channel: adminChannel(),
+          eventType: "refund.paid",
+          entityType: "Refund",
+          entityId: record.id,
+          payload: {
+            studentId: profile.id,
+            userId: profile.userId,
+            termId: input.termId,
+            amountPaise: record.amountPaise,
+            status: record.status,
+            referenceNote: record.referenceNote,
+          },
+        },
+      ]))
+    );
+
     return record;
   });
+
+  dispatchCommittedRealtimeEvents(stagedEvents);
+  return result;
 }
 
 export async function processMidPlanLeave(input: {
@@ -185,8 +261,9 @@ export async function processMidPlanLeave(input: {
   const todayIst = toIstDateString(now);
   const tomorrowIst = addIstDays(todayIst, 1);
   const mealSettings = await getActiveMealSettings(todayIst);
+  const stagedEvents: RealtimeEnvelope[] = [];
 
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const profile = await tx.studentProfile.findUnique({
       where: { id: input.studentProfileId },
       include: {
@@ -270,6 +347,40 @@ export async function processMidPlanLeave(input: {
       tx
     );
 
+    stagedEvents.push(
+      ...(await recordRealtimeEventsInTx(tx, [
+        {
+          channel: studentChannel(profile.userId),
+          eventType: "subscription.updated",
+          entityType: "StudentProfile",
+          entityId: profile.id,
+          payload: {
+            studentId: profile.id,
+            userId: profile.userId,
+            status: SubscriptionStatus.CLOSED,
+            remainingUnusedMeals,
+            refundAmountPaise,
+          },
+        },
+        {
+          channel: adminChannel(),
+          eventType: "subscription.updated",
+          entityType: "StudentProfile",
+          entityId: profile.id,
+          payload: {
+            studentId: profile.id,
+            userId: profile.userId,
+            status: SubscriptionStatus.CLOSED,
+            remainingUnusedMeals,
+            refundAmountPaise,
+          },
+        },
+      ]))
+    );
+
     return { remainingUnusedMeals, refundAmountPaise };
   });
+
+  dispatchCommittedRealtimeEvents(stagedEvents);
+  return result;
 }

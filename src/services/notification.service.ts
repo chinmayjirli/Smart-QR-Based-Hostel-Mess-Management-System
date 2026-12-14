@@ -1,10 +1,19 @@
-import { ApprovalStatus, Prisma, Role } from "@prisma/client";
+import { Prisma, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { buildNotificationEmail, getAppEmailName, sendEmail } from "@/lib/email";
+import { adminChannel, studentChannel } from "@/lib/realtime/types";
 import { getActiveMealSettings } from "@/services/settings.service";
+import {
+  commitAndEmitRealtimeEvents,
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventInTx,
+  recordRealtimeEventsInTx,
+  type RealtimeOutboxInput,
+} from "@/services/realtime.service";
 
 export async function sendNotification(input: {
   userId: string;
+  audience?: "ADMIN" | "STUDENT";
   toEmail?: string;
   toName?: string;
   type?: string;
@@ -38,17 +47,94 @@ export async function sendNotification(input: {
     }
   }
 
-  return prisma.notification.create({
-    data: {
-      userId: input.userId,
-      type: input.type ?? "GENERAL",
-      ...(input.payloadJson !== undefined ? { payloadJson: input.payloadJson } : {}),
-      title: input.title,
-      body: input.body,
-      channel: emailSentAt ? "EMAIL+IN_APP" : "IN_APP",
-      emailSentAt,
-    },
+  const notifType = input.type ?? "GENERAL";
+  const { created, events } = await prisma.$transaction(async (tx) => {
+    const row = await tx.notification.create({
+      data: {
+        userId: input.userId,
+        type: notifType,
+        ...(input.payloadJson !== undefined ? { payloadJson: input.payloadJson } : {}),
+        title: input.title,
+        body: input.body,
+        channel: emailSentAt ? "EMAIL+IN_APP" : "IN_APP",
+        emailSentAt,
+      },
+    });
+    const outbox = await recordRealtimeEventInTx(tx, {
+      channel: input.audience === "ADMIN" ? adminChannel() : studentChannel(input.userId),
+      eventType: "notification.created",
+      entityType: "Notification",
+      entityId: row.id,
+      payload: {
+        notificationId: row.id,
+        targetUserId: input.userId,
+        type: notifType,
+        title: input.title,
+        body: input.body,
+      },
+    });
+    return { created: row, events: [outbox] };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return created;
+}
+
+/**
+ * Creates in-app notifications + transactional outbox events for active admins inside a transaction.
+ */
+export async function createAdminNotificationsInTx(
+  tx: Prisma.TransactionClient,
+  input: {
+    type: string;
+    title: string;
+    body: string;
+    payloadJson?: Prisma.InputJsonValue;
+    createdAt?: Date;
+  }
+) {
+  const admins = await tx.user.findMany({
+    where: { role: Role.ADMIN, isActive: true },
+    select: { id: true },
+  });
+  if (admins.length === 0) return [];
+
+  const createdNotifications = await Promise.all(
+    admins.map((admin) =>
+      tx.notification.create({
+        data: {
+          userId: admin.id,
+          type: input.type,
+          title: input.title,
+          body: input.body,
+          ...(input.payloadJson !== undefined ? { payloadJson: input.payloadJson } : {}),
+          channel: "IN_APP",
+          ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+        },
+      })
+    )
+  );
+
+  const firstNotif = createdNotifications[0];
+  const outboxInputs: RealtimeOutboxInput[] = firstNotif
+    ? [
+        {
+          channel: adminChannel(),
+          eventType: "notification.created",
+          entityType: "Notification",
+          entityId: firstNotif.id,
+          payload: {
+            notificationId: firstNotif.id,
+            type: input.type,
+            title: input.title,
+            body: input.body,
+          },
+          createdAt: input.createdAt,
+        },
+      ]
+    : [];
+
+  return recordRealtimeEventsInTx(tx, outboxInputs);
 }
 
 /**
@@ -89,6 +175,7 @@ export async function notifyActiveAdminsOfRegistration(input: {
     admins.map((admin) =>
       sendNotification({
         userId: admin.id,
+        audience: "ADMIN",
         toEmail: admin.email,
         toName: admin.name,
         type: "NEW_REGISTRATION",
@@ -114,33 +201,60 @@ export async function getAdminNotificationSummary(adminUserId: string) {
     prisma.notification.findMany({
       where: { userId: adminUserId },
       orderBy: { createdAt: "desc" },
-      take: 10,
+      take: 15,
     }),
     prisma.notification.count({
       where: { userId: adminUserId, readAt: null },
     }),
     prisma.studentProfile.count({
-      where: { approvalStatus: ApprovalStatus.PENDING },
+      where: { approvalStatus: "PENDING" },
     }),
   ]);
 
-  return {
-    notifications,
-    unreadCount,
-    pendingApprovalsCount,
-  };
+  return { notifications, unreadCount, pendingApprovalsCount };
 }
 
-export async function markNotificationRead(userId: string, notificationId: string) {
-  return prisma.notification.updateMany({
+export async function markNotificationRead(
+  userId: string,
+  notificationId: string,
+  audience: "ADMIN" | "STUDENT" = "STUDENT"
+) {
+  const res = await prisma.notification.updateMany({
     where: { id: notificationId, userId, readAt: null },
     data: { readAt: new Date() },
   });
+  if (res.count > 0) {
+    await commitAndEmitRealtimeEvents([
+      {
+        channel: audience === "ADMIN" ? adminChannel() : studentChannel(userId),
+        eventType: "notification.read",
+        entityType: "Notification",
+        entityId: notificationId,
+        payload: { notificationId, targetUserId: userId },
+      },
+    ]);
+  }
+  return res;
 }
 
-export async function markAllNotificationsRead(userId: string) {
-  return prisma.notification.updateMany({
+export async function markAllNotificationsRead(
+  userId: string,
+  audience: "ADMIN" | "STUDENT" = "STUDENT"
+) {
+  const res = await prisma.notification.updateMany({
     where: { userId, readAt: null },
     data: { readAt: new Date() },
   });
+  if (res.count > 0) {
+    await commitAndEmitRealtimeEvents([
+      {
+        channel: audience === "ADMIN" ? adminChannel() : studentChannel(userId),
+        eventType: "notification.read",
+        entityType: "Notification",
+        entityId: userId,
+        payload: { markAll: true, targetUserId: userId },
+      },
+    ]);
+  }
+  return res;
 }

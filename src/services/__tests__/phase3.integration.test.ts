@@ -116,7 +116,10 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
 
       const admin = await prisma.user.findFirstOrThrow({ where: { role: Role.ADMIN } });
       const beforeSummary = await getAdminDashboardSummary(seedNow);
-      expect(beforeSummary.pendingApprovalsCount).toBe(3);
+      expect(beforeSummary.pendingApprovalsCount).toBe(10);
+      expect(beforeSummary.totalStudentsCount).toBe(50);
+      expect(beforeSummary.approvedStudentsCount).toBe(35);
+      expect(beforeSummary.rejectedStudentsCount).toBe(5);
 
       const notifBefore = await getAdminNotificationSummary(admin.id);
       const liveNow = new Date("2026-12-04T07:05:00.000Z");
@@ -152,13 +155,13 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
       const pendingQueue = await studentRepository.listStudents({
         status: ApprovalStatus.PENDING,
       });
-      expect(pendingQueue).toHaveLength(4);
+      expect(pendingQueue).toHaveLength(11);
       expect(pendingQueue[0]?.usn).toBe("2BA25CS902");
       expect(pendingQueue[0]?.user.name).toBe("Guide Live Demo");
 
       const notifAfter = await getAdminNotificationSummary(admin.id);
       expect(notifAfter.unreadCount).toBe(notifBefore.unreadCount + 1);
-      expect(notifAfter.pendingApprovalsCount).toBe(4);
+      expect(notifAfter.pendingApprovalsCount).toBe(11);
       expect(
         notifAfter.notifications.some(
           (n) => n.title === "New registration request" && n.body.includes("Guide Live Demo")
@@ -166,7 +169,7 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
       ).toBe(true);
 
       const duringSummary = await getAdminDashboardSummary(liveNow);
-      expect(duringSummary.pendingApprovalsCount).toBe(4);
+      expect(duringSummary.pendingApprovalsCount).toBe(11);
 
       const approveResult = await approvePendingStudent({
         profileId: reg.profileId,
@@ -180,10 +183,10 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
         clock: liveClock,
       });
 
-      expect(approveResult.messId).toBe("MESS-0046");
+      expect(approveResult.messId).toBe("MESS-0036");
 
       const afterSummary = await getAdminDashboardSummary(liveNow);
-      expect(afterSummary.pendingApprovalsCount).toBe(3);
+      expect(afterSummary.pendingApprovalsCount).toBe(10);
       // Breakfast at 12:30 IST is already locked, while upcoming Dinner (index 2) is unlocked and increments
       expect(afterSummary.todayCounts[2]?.eligibleCount).toBe(
         (beforeSummary.todayCounts[2]?.eligibleCount ?? 0) + 1

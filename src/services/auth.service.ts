@@ -30,6 +30,8 @@ import { processStudentPhoto, storeStudentPhotos } from "@/lib/storage/photo";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { userRepository } from "@/repositories/user.repository";
+import { adminChannel, studentChannel } from "@/lib/realtime/types";
+import { commitAndEmitRealtimeEvents } from "@/services/realtime.service";
 import { notifyActiveAdminsOfRegistration } from "@/services/notification.service";
 import { issueOtp, verifyOtp } from "@/services/otp.service";
 
@@ -118,6 +120,23 @@ export async function registerStudent(
         now,
       });
 
+      await commitAndEmitRealtimeEvents([
+        {
+          channel: adminChannel(),
+          eventType: "student.registered",
+          entityType: "StudentProfile",
+          entityId: profile.id,
+          payload: {
+            profileId: profile.id,
+            name: user.name,
+            usn: profile.usn ?? normalizedUsn,
+            roomNumber: profile.roomNumber,
+            isCorrection: true,
+          },
+          createdAt: now,
+        },
+      ]);
+
       const nextCorrectionToken = createRegistrationCorrectionToken({
         userId: user.id,
         profileId: profile.id,
@@ -202,6 +221,23 @@ export async function registerStudent(
     isReapply: false,
   });
 
+  await commitAndEmitRealtimeEvents([
+    {
+      channel: adminChannel(),
+      eventType: "student.registered",
+      entityType: "StudentProfile",
+      entityId: profile.id,
+      payload: {
+        profileId: profile.id,
+        name: user.name,
+        usn: profile.usn ?? normalizedUsn,
+        roomNumber: profile.roomNumber,
+        submittedAt: now.toISOString(),
+      },
+      createdAt: now,
+    },
+  ]);
+
   const correctionToken = createRegistrationCorrectionToken({
     userId: user.id,
     profileId: profile.id,
@@ -253,6 +289,28 @@ export async function verifyRegistrationOtp(input: {
     ipAddress: input.ipAddress,
     createdAt: now,
   });
+
+  await commitAndEmitRealtimeEvents([
+    {
+      channel: adminChannel(),
+      eventType: "student.email_verified",
+      entityType: "User",
+      entityId: user.id,
+      payload: {
+        profileId: user.studentProfile?.id ?? null,
+        name: user.name,
+      },
+      createdAt: now,
+    },
+    {
+      channel: studentChannel(user.id),
+      eventType: "student.email_verified",
+      entityType: "User",
+      entityId: user.id,
+      payload: { emailVerified: true },
+      createdAt: now,
+    },
+  ]);
 
   const session = createSessionToken({
     userId: user.id,

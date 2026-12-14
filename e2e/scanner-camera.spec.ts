@@ -142,9 +142,24 @@ test("live webcam QR scanner decodes fake camera stream under strict self-hosted
     await adminSeedPage.getByLabel(/Admin Email/i).fill(adminEmail);
     await adminSeedPage.getByLabel(/^Password/i).fill(adminPassword);
     await adminSeedPage.getByRole("button", { name: /Send Login OTP/i }).click();
-    await expect(adminSeedPage.getByLabel(/6-Digit Admin OTP/i)).toBeVisible({ timeout: 15000 });
+    const camAdminOtpInput = adminSeedPage.getByLabel(/6-Digit Admin OTP/i);
+    const camCooldown = adminSeedPage.getByText(
+      /Please wait \d+ seconds? before requesting another OTP/i
+    );
+    await Promise.race([
+      camAdminOtpInput.waitFor({ state: "visible", timeout: 20000 }),
+      camCooldown.waitFor({ state: "visible", timeout: 20000 }),
+    ]);
+    if (!(await camAdminOtpInput.isVisible())) {
+      const msg = (await camCooldown.textContent()) ?? "";
+      const secMatch = /Please wait (\d+) second/i.exec(msg);
+      const waitMs = (secMatch ? Number(secMatch[1]) + 1 : 10) * 1000;
+      await new Promise((r) => setTimeout(r, waitMs));
+      await adminSeedPage.getByRole("button", { name: /Send Login OTP/i }).click();
+      await expect(camAdminOtpInput).toBeVisible({ timeout: 20000 });
+    }
     const adminOtp1 = await readLatestOtpForEmail(captureFile!, adminEmail);
-    await adminSeedPage.getByLabel(/6-Digit Admin OTP/i).fill(adminOtp1);
+    await camAdminOtpInput.fill(adminOtp1);
     await adminSeedPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();
     await adminSeedPage.waitForURL("**/admin");
 
@@ -165,17 +180,30 @@ test("live webcam QR scanner decodes fake camera stream under strict self-hosted
       await new Promise((r) => setTimeout(r, remainderInStepMs + 250));
     }
 
-    const liveToken = await studentPage.evaluate(async () => {
+    const { liveToken, targetMeal } = await studentPage.evaluate(async () => {
       const now = new Date();
       const ist = new Date(now.getTime() + 330 * 60 * 1000);
-      const today = ist.toISOString().slice(0, 10);
+      const mins = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+      let targetDate = ist.toISOString().slice(0, 10);
+      let mealType: "BREAKFAST" | "LUNCH" | "DINNER" = "DINNER";
+      if (mins <= 630) {
+        mealType = "BREAKFAST";
+      } else if (mins <= 900) {
+        mealType = "LUNCH";
+      } else if (mins <= 1290) {
+        mealType = "DINNER";
+      } else {
+        const tomorrow = new Date(ist.getTime() + 24 * 60 * 60 * 1000);
+        targetDate = tomorrow.toISOString().slice(0, 10);
+        mealType = "BREAKFAST";
+      }
       const res = await fetch("/api/student/qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mealDate: today, mealType: "LUNCH" }),
+        body: JSON.stringify({ mealDate: targetDate, mealType }),
       });
       const json = (await res.json()) as { rotatingToken?: string };
-      return json.rotatingToken ?? "";
+      return { liveToken: json.rotatingToken ?? "", targetMeal: mealType };
     });
     expect(liveToken).toMatch(/^v1\./);
 
@@ -236,8 +264,8 @@ test("live webcam QR scanner decodes fake camera stream under strict self-hosted
       expect(scannerPageRes?.headers()["permissions-policy"] ?? "").toContain("camera=(self)");
       await expect(page.getByTestId("scanner-status-pill")).toHaveText(/Idle/i);
 
-      // Set Demo Gate Time to LUNCH so test runs reliably at any hour
-      await page.getByLabel(/Demo gate time override/i).selectOption("LUNCH");
+      // Set Demo Gate Time to matching meal window so test runs reliably at any hour
+      await page.getByLabel(/Demo gate time override/i).selectOption(targetMeal);
 
       await page.getByRole("button", { name: /Start Camera Scanner/i }).click();
 

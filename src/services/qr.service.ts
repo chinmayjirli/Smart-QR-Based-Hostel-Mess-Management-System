@@ -18,6 +18,7 @@ import {
   verifyRotatingQrToken,
 } from "@/lib/qr/totp";
 import { generateOpaqueToken, sha256Hex } from "@/lib/security/crypto";
+import { adminChannel, type RealtimeEnvelope, studentChannel } from "@/lib/realtime/types";
 import { createSignedPhotoUrl } from "@/lib/storage/photo";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import {
@@ -28,6 +29,7 @@ import {
   toIstDateString,
 } from "@/lib/time/ist";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
+import { dispatchCommittedRealtimeEvents, recordRealtimeEventsInTx } from "@/services/realtime.service";
 import {
   type PlanLifecycleState,
   canBypassCutoffForDemo,
@@ -324,9 +326,11 @@ export async function scanQrPass(input: {
         photoThumbPath: string;
       };
     };
+    events: RealtimeEnvelope[];
   };
 
   const txOutcome: TxOutcome = await prisma.$transaction(async (tx) => {
+    const outboxEvents: RealtimeEnvelope[] = [];
     const activeSetting = await tx.mealSetting.findFirst({
       where: { effectiveFrom: { lte: todayIst } },
       orderBy: { effectiveFrom: "desc" },
@@ -337,15 +341,18 @@ export async function scanQrPass(input: {
       verdictCode: ScanVerdict;
       passId?: string | null;
       studentId?: string | null;
+      studentUserId?: string | null;
+      isGuest?: boolean;
       mealDate?: string | null;
       mealType?: MealType | null;
       serveMethod?: ServeMethod | null;
       gateName?: string;
     }) => {
-      await tx.scanEvent.create({
+      const resolvedGate = params.gateName ?? defaultGateName;
+      const ev = await tx.scanEvent.create({
         data: {
           adminId: input.adminUserId,
-          gateName: params.gateName ?? defaultGateName,
+          gateName: resolvedGate,
           verdictCode: params.verdictCode,
           passId: params.passId ?? null,
           studentId: params.studentId ?? null,
@@ -356,6 +363,58 @@ export async function scanQrPass(input: {
           createdAt: now,
         },
       });
+
+      const recorded = await recordRealtimeEventsInTx(tx, [
+        {
+          channel: adminChannel(),
+          eventType: "qr.scan_recorded",
+          entityType: "ScanEvent",
+          entityId: ev.id,
+          payload: {
+            verdict: params.verdictCode,
+            mealDate: params.mealDate ?? null,
+            mealType: params.mealType ?? null,
+            gateName: resolvedGate,
+            isGuest: Boolean(params.isGuest),
+          },
+          createdAt: now,
+        },
+        ...(params.verdictCode === "VALID"
+          ? [
+              ...(params.studentUserId
+                ? [
+                    {
+                      channel: studentChannel(params.studentUserId),
+                      eventType: params.isGuest ? ("guest.served" as const) : ("qr.served" as const),
+                      entityType: params.isGuest ? "Guest" : "QrPass",
+                      entityId: params.passId ?? ev.id,
+                      payload: {
+                        mealDate: params.mealDate ?? null,
+                        mealType: params.mealType ?? null,
+                        serveMethod: params.serveMethod ?? ServeMethod.SCAN,
+                        gateName: resolvedGate,
+                      },
+                      createdAt: now,
+                    },
+                  ]
+                : []),
+              {
+                channel: adminChannel(),
+                eventType: params.isGuest ? ("guest.served" as const) : ("qr.served" as const),
+                entityType: params.isGuest ? "Guest" : "QrPass",
+                entityId: params.passId ?? ev.id,
+                payload: {
+                  mealDate: params.mealDate ?? null,
+                  mealType: params.mealType ?? null,
+                  serveMethod: params.serveMethod ?? ServeMethod.SCAN,
+                  gateName: resolvedGate,
+                },
+                createdAt: now,
+              },
+            ]
+          : []),
+      ]);
+      outboxEvents.push(...recorded);
     };
 
     const parsed = parseRotatingQrToken(normalizedToken);
@@ -367,6 +426,7 @@ export async function scanQrPass(input: {
           gateName: defaultGateName,
           message: "Invalid QR code format.",
         },
+        events: outboxEvents,
       };
     }
 
@@ -409,12 +469,14 @@ export async function scanQrPass(input: {
         await logEvent({
           verdictCode: guestResult.verdict,
           studentId: guest.hostStudent?.id ?? null,
+          studentUserId: guest.hostStudent?.userId ?? null,
+          isGuest: true,
           mealDate: guest.mealDate,
           mealType: guest.mealType,
           serveMethod: guestResult.verdict === "VALID" ? ServeMethod.SCAN : null,
           gateName: guestResult.gateName ?? defaultGateName,
         });
-        return { result: guestResult };
+        return { result: guestResult, events: outboxEvents };
       }
 
       // Do not leak whether token almost matched
@@ -425,6 +487,7 @@ export async function scanQrPass(input: {
           gateName: defaultGateName,
           message: "Invalid QR code.",
         },
+        events: outboxEvents,
       };
     }
 
@@ -475,6 +538,7 @@ export async function scanQrPass(input: {
             mealDate: pass.mealDate,
             mealType: pass.mealType,
           },
+          events: outboxEvents,
         };
       }
 
@@ -486,6 +550,7 @@ export async function scanQrPass(input: {
           gateName,
           message: "Invalid QR code.",
         },
+        events: outboxEvents,
       };
     }
 
@@ -518,6 +583,7 @@ export async function scanQrPass(input: {
           mealDate: pass.mealDate,
           mealType: pass.mealType,
         },
+        events: outboxEvents,
       };
     }
 
@@ -540,6 +606,7 @@ export async function scanQrPass(input: {
           mealDate: pass.mealDate,
           mealType: pass.mealType,
         },
+        events: outboxEvents,
       };
     }
 
@@ -577,6 +644,7 @@ export async function scanQrPass(input: {
           mealDate: pass.mealDate,
           mealType: pass.mealType,
         },
+        events: outboxEvents,
       };
     }
 
@@ -599,6 +667,7 @@ export async function scanQrPass(input: {
           mealDate: pass.mealDate,
           mealType: pass.mealType,
         },
+        events: outboxEvents,
       };
     }
 
@@ -633,6 +702,7 @@ export async function scanQrPass(input: {
           mealType: pass.mealType,
           servedAtIst,
         },
+        events: outboxEvents,
       };
     }
 
@@ -657,6 +727,7 @@ export async function scanQrPass(input: {
             mealDate: pass.mealDate,
             mealType: pass.mealType,
           },
+          events: outboxEvents,
         };
       }
     } else {
@@ -679,6 +750,7 @@ export async function scanQrPass(input: {
             mealDate: pass.mealDate,
             mealType: pass.mealType,
           },
+          events: outboxEvents,
         };
       }
 
@@ -701,6 +773,7 @@ export async function scanQrPass(input: {
             mealDate: pass.mealDate,
             mealType: pass.mealType,
           },
+          events: outboxEvents,
         };
       }
     }
@@ -744,6 +817,7 @@ export async function scanQrPass(input: {
           mealType: pass.mealType,
           servedAtIst: latest?.servedAt ? formatIstDateTime(latest.servedAt) : undefined,
         },
+        events: outboxEvents,
       };
     }
 
@@ -752,6 +826,7 @@ export async function scanQrPass(input: {
       verdictCode: "VALID",
       passId: pass.id,
       studentId: pass.studentId,
+      studentUserId: pass.student.userId,
       mealDate: pass.mealDate,
       mealType: pass.mealType,
       serveMethod: ServeMethod.SCAN,
@@ -771,8 +846,11 @@ export async function scanQrPass(input: {
         mealType: pass.mealType,
         servedAtIst,
       },
+      events: outboxEvents,
     };
   });
+
+  dispatchCommittedRealtimeEvents(txOutcome.events);
 
   const { studentBase, ...rest } = txOutcome.result;
   if (!studentBase) {
@@ -1146,7 +1224,7 @@ export async function manualLookupAndServeByMessId(input: {
       tx
     );
 
-    await tx.scanEvent.create({
+    const ev = await tx.scanEvent.create({
       data: {
         adminId: input.adminUserId,
         gateName,
@@ -1161,8 +1239,53 @@ export async function manualLookupAndServeByMessId(input: {
       },
     });
 
-    return pass;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: studentChannel(profile.userId),
+        eventType: "qr.served",
+        entityType: "QrPass",
+        entityId: pass.id,
+        payload: {
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          serveMethod: ServeMethod.MANUAL,
+          gateName,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "qr.served",
+        entityType: "QrPass",
+        entityId: pass.id,
+        payload: {
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          serveMethod: ServeMethod.MANUAL,
+          gateName,
+        },
+        createdAt: now,
+      },
+      {
+        channel: adminChannel(),
+        eventType: "qr.scan_recorded",
+        entityType: "ScanEvent",
+        entityId: ev.id,
+        payload: {
+          verdict: "VALID",
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+          serveMethod: ServeMethod.MANUAL,
+          gateName,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { pass, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(served.events);
 
   return {
     verdict: "VALID",
@@ -1174,8 +1297,8 @@ export async function manualLookupAndServeByMessId(input: {
         ? "Served via late-arrival override."
         : "Marked served manually.",
     student: studentInfo,
-    mealDate: served.mealDate,
-    mealType: served.mealType,
+    mealDate: served.pass.mealDate,
+    mealType: served.pass.mealType,
     servedAtIst: formatIstDateTime(now),
   };
 }
@@ -1297,7 +1420,7 @@ export async function demoResetTodayScans(input: {
   const now = resolveNow(input.clock, input.now);
   const todayIst = toIstDateString(now);
 
-  const resetPassesCount = await prisma.$transaction(async (tx) => {
+  const { resetPassesCount, events } = await prisma.$transaction(async (tx) => {
     const upd = await tx.qrPass.updateMany({
       where: {
         mealDate: todayIst,
@@ -1332,8 +1455,21 @@ export async function demoResetTodayScans(input: {
       tx
     );
 
-    return upd.count;
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "qr.scan_recorded",
+        entityType: "ScanEvent",
+        entityId: `${todayIst}:${input.mealType}`,
+        payload: { verdict: "DEMO_RESET", mealDate: todayIst, mealType: input.mealType },
+        createdAt: now,
+      },
+    ]);
+
+    return { resetPassesCount: upd.count, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
 
   return {
     resetPassesCount,

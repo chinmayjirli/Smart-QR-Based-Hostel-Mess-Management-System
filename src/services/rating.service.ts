@@ -1,8 +1,13 @@
 import { ApprovalStatus, MealType } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { adminChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { toIstDateString } from "@/lib/time/ist";
+import {
+  dispatchCommittedRealtimeEvents,
+  recordRealtimeEventsInTx,
+} from "@/services/realtime.service";
 
 export async function submitMealRating(input: {
   userId: string;
@@ -22,32 +27,54 @@ export async function submitMealRating(input: {
     throw new BadRequestError("Rating score must be an integer between 1 and 5.");
   }
 
-  const profile = await prisma.studentProfile.findUnique({ where: { userId: input.userId } });
-  if (!profile) throw new NotFoundError("Student profile not found.");
-  if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
-    throw new ForbiddenError("Only approved students can submit meal ratings.");
-  }
+  const { saved, events } = await prisma.$transaction(async (tx) => {
+    const profile = await tx.studentProfile.findUnique({ where: { userId: input.userId } });
+    if (!profile) throw new NotFoundError("Student profile not found.");
+    if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
+      throw new ForbiddenError("Only approved students can submit meal ratings.");
+    }
 
-  return prisma.rating.upsert({
-    where: {
-      studentId_mealDate_mealType: {
+    const row = await tx.rating.upsert({
+      where: {
+        studentId_mealDate_mealType: {
+          studentId: profile.id,
+          mealDate: input.mealDate,
+          mealType: input.mealType,
+        },
+      },
+      update: {
+        score: input.score,
+        comment: input.comment?.trim() || null,
+      },
+      create: {
         studentId: profile.id,
         mealDate: input.mealDate,
         mealType: input.mealType,
+        score: input.score,
+        comment: input.comment?.trim() || null,
       },
-    },
-    update: {
-      score: input.score,
-      comment: input.comment?.trim() || null,
-    },
-    create: {
-      studentId: profile.id,
-      mealDate: input.mealDate,
-      mealType: input.mealType,
-      score: input.score,
-      comment: input.comment?.trim() || null,
-    },
+    });
+
+    const outbox = await recordRealtimeEventsInTx(tx, [
+      {
+        channel: adminChannel(),
+        eventType: "rating.submitted",
+        entityType: "Rating",
+        entityId: row.id,
+        payload: {
+          mealDate: row.mealDate,
+          mealType: row.mealType,
+          score: row.score,
+        },
+        createdAt: now,
+      },
+    ]);
+
+    return { saved: row, events: outbox };
   });
+
+  dispatchCommittedRealtimeEvents(events);
+  return saved;
 }
 
 export async function getRatingsReportForAdmin(startDate?: string, endDate?: string) {

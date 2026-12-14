@@ -386,6 +386,37 @@
   animation: mmBrandSettle 460ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes mmSkeletonSweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.mm-skeleton {
+  background: linear-gradient(90deg, #f4f4f5 25%, #e4e4e7 50%, #f4f4f5 75%);
+  background-size: 200% 100%;
+  animation: mmSkeletonSweep 1.6s ease-in-out infinite;
+}
+
+@keyframes mmQrFrameBeam {
+  0%,
+  100% {
+    transform: translateY(4px);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translateY(84px);
+    opacity: 0.95;
+  }
+}
+
+.mm-qr-card-beam {
+  animation: mmQrFrameBeam 2.6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mm-float-a,
   .mm-float-b,
@@ -396,6 +427,8 @@
   .mm-card-rise,
   .animate-live-ring,
   .mm-scan-beam,
+  .mm-qr-card-beam,
+  .mm-skeleton,
   .animate-quote-bar,
   .mm-word-accent,
   .mm-word,

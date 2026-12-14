@@ -11,7 +11,7 @@ export async function GET() {
   return NextResponse.json({
     demoMode: true,
     datasetSummary:
-      "15 dummy students · 30 days of menus, meals, QR passes, cancellations & refunds",
+      "50 fictional students (35 approved, 10 pending, 5 rejected) · 30 days of menus, meals, QR passes & refunds",
     accounts: [
       {
         role: "ADMIN",
@@ -22,29 +22,29 @@ export async function GET() {
       },
       {
         role: "STUDENT",
-        label: "Aarav Nair · MESS-0001 (Approved)",
-        email: "1ms23cs001@demo.edu",
+        label: "Aarav Patil · MESS-0001 (Approved)",
+        email: "aarav.patil@example.com",
         password: "DemoStudent123!",
         tag: "Active Plan",
       },
       {
         role: "STUDENT",
-        label: "Pooja Hegde · MESS-0010 (Expiring Soon)",
-        email: "1ms23cs010@demo.edu",
+        label: "Harish Reddy · MESS-0024 (Expiring Soon)",
+        email: "harish.reddy@example.com",
         password: "DemoStudent123!",
-        tag: "3d Remaining",
+        tag: "1d Remaining",
       },
       {
         role: "STUDENT",
-        label: "Pranav Patil · MESS-0009 (Grace Period)",
-        email: "1ms23cs009@demo.edu",
+        label: "Niharika Pai · MESS-0028 (Grace Period)",
+        email: "niharika.pai@example.com",
         password: "DemoStudent123!",
-        tag: "5-Day Grace",
+        tag: "Grace Period",
       },
       {
         role: "STUDENT",
-        label: "Niharika Bhat (Pending >24h)",
-        email: "1ms23cs012@demo.edu",
+        label: "Diya Deshmukh (Pending >24h)",
+        email: "diya.deshmukh@example.com",
         password: "DemoStudent123!",
         tag: "Pending Queue",
       },

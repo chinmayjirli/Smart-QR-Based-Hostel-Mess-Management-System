@@ -16,7 +16,7 @@ export function InstallAppCard({ portalLabel = "MessMate Portal" }: { portalLabe
     ) : installState === "prompt_ready" ? (
       <Badge variant="default">Install Ready</Badge>
     ) : installState === "ios_instructions" ? (
-      <Badge variant="warning">iOS Safari</Badge>
+      <Badge variant="warning">iOS Home Screen</Badge>
     ) : (
       <Badge variant="outline">Browser Mode</Badge>
     );
@@ -63,10 +63,10 @@ export function InstallAppCard({ portalLabel = "MessMate Portal" }: { portalLabe
           <div className="space-y-1.5 rounded-md border border-light-outline-variant bg-light-surface-subtle p-3 text-light-on-surface">
             <p className="flex items-center gap-2 font-semibold">
               <Share className="h-4 w-4 text-light-primary" />
-              <span>Add to Home Screen on iOS Safari</span>
+              <span>Add to Home Screen on iOS / iPadOS</span>
             </p>
             <ol className="list-inside list-decimal space-y-1 text-xs text-light-on-surface-variant">
-              <li>Tap the Share button at the bottom or top bar in Safari.</li>
+              <li>Tap the Share button in your browser&apos;s toolbar or menu.</li>
               <li>Scroll down and tap &quot;Add to Home Screen&quot;.</li>
               <li>Tap &quot;Add&quot; to launch MessMate directly from your Home Screen.</li>
             </ol>
@@ -78,8 +78,8 @@ export function InstallAppCard({ portalLabel = "MessMate Portal" }: { portalLabe
             <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-light-on-surface" />
             <span>
               App installation is not prompted in this browser or lab session. Continue using
-              MessMate normally in the browser, or open it in Chrome, Edge, or iOS Safari to
-              install.
+              MessMate normally in the browser, or open it in Chrome, Edge, or a supported mobile
+              browser to install.
             </span>
           </div>
         )}

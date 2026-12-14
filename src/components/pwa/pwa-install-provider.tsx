@@ -1,17 +1,18 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
 import { InstallSuggestionBanner } from "@/components/pwa/install-suggestion-banner";
 import {
   clearInstallDismissedAt,
   detectStandaloneMode,
   isDismissalActive,
-  isIosSafariUserAgent,
   type PwaInstallState,
   readInstallDismissedAt,
   recordInstallDismissedAt,
   resolvePwaInstallState,
   shouldShowInstallSuggestion,
+  supportsIosHomeScreenInstall,
 } from "@/lib/pwa/install-state";
 
 export interface BeforeInstallPromptEvent extends Event {
@@ -30,6 +31,36 @@ export interface PwaInstallContextValue {
   lastOutcome: "accepted" | "dismissed" | "unavailable" | null;
   triggerInstall: () => Promise<"accepted" | "dismissed" | "unavailable">;
   dismissSuggestion: () => void;
+}
+
+// Module-level capture: browsers fire beforeinstallprompt once, often before React hydrates.
+let deferredPromptEvent: BeforeInstallPromptEvent | null = null;
+let capturedAppInstalled = false;
+const storeListeners = new Set<() => void>();
+
+function notifyStoreListeners() {
+  storeListeners.forEach((listener) => listener());
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeinstallprompt", (event) => {
+    event.preventDefault();
+    deferredPromptEvent = event as BeforeInstallPromptEvent;
+    notifyStoreListeners();
+  });
+
+  window.addEventListener("appinstalled", () => {
+    deferredPromptEvent = null;
+    capturedAppInstalled = true;
+    clearInstallDismissedAt(window.localStorage);
+    notifyStoreListeners();
+  });
+}
+
+export function resetPwaInstallStoreForTesting() {
+  deferredPromptEvent = null;
+  capturedAppInstalled = false;
+  notifyStoreListeners();
 }
 
 const PwaInstallContext = createContext<PwaInstallContextValue | null>(null);
@@ -51,10 +82,12 @@ export function usePwaInstall(): PwaInstallContextValue {
 }
 
 export function PwaInstallProvider({ children }: { children: React.ReactNode }) {
-  const deferredPromptRef = useRef<BeforeInstallPromptEvent | null>(null);
-  const [hasDeferredPrompt, setHasDeferredPrompt] = useState(false);
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIosSafari, setIsIosSafari] = useState(false);
+  const pathname = usePathname();
+  const [hasDeferredPrompt, setHasDeferredPrompt] = useState(
+    () => deferredPromptEvent !== null
+  );
+  const [isInstalled, setIsInstalled] = useState(() => capturedAppInstalled);
+  const [supportsIosInstall, setSupportsIosInstall] = useState(false);
   const [dismissedAtRaw, setDismissedAtRaw] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const [lastOutcome, setLastOutcome] = useState<"accepted" | "dismissed" | "unavailable" | null>(
@@ -64,45 +97,37 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    const standalone = detectStandaloneMode(window);
-    setIsInstalled(standalone);
-    setIsIosSafari(
-      isIosSafariUserAgent(window.navigator.userAgent, window.navigator.maxTouchPoints)
+    const syncFromStore = () => {
+      const standalone = capturedAppInstalled || detectStandaloneMode(window);
+      setIsInstalled(standalone);
+      setHasDeferredPrompt(deferredPromptEvent !== null && !standalone);
+      if (capturedAppInstalled) {
+        setLastOutcome("accepted");
+        setDismissedAtRaw(null);
+      }
+    };
+
+    syncFromStore();
+    setSupportsIosInstall(
+      supportsIosHomeScreenInstall(window.navigator.userAgent, window.navigator.maxTouchPoints)
     );
     setDismissedAtRaw(readInstallDismissedAt(window.localStorage));
+
+    storeListeners.add(syncFromStore);
 
     const mediaQuery = window.matchMedia?.("(display-mode: standalone)");
     const onDisplayModeChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
-        setIsInstalled(true);
-        deferredPromptRef.current = null;
-        setHasDeferredPrompt(false);
+        capturedAppInstalled = true;
+        deferredPromptEvent = null;
+        syncFromStore();
       }
     };
     mediaQuery?.addEventListener?.("change", onDisplayModeChange);
 
-    const onBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      deferredPromptRef.current = e as BeforeInstallPromptEvent;
-      setHasDeferredPrompt(true);
-    };
-
-    const onAppInstalled = () => {
-      deferredPromptRef.current = null;
-      setHasDeferredPrompt(false);
-      setIsInstalled(true);
-      setLastOutcome("accepted");
-      clearInstallDismissedAt(window.localStorage);
-      setDismissedAtRaw(null);
-    };
-
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    window.addEventListener("appinstalled", onAppInstalled);
-
     return () => {
+      storeListeners.delete(syncFromStore);
       mediaQuery?.removeEventListener?.("change", onDisplayModeChange);
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onAppInstalled);
     };
   }, []);
 
@@ -115,7 +140,7 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   const triggerInstall = useCallback(async () => {
-    const promptEvent = deferredPromptRef.current;
+    const promptEvent = deferredPromptEvent;
     if (!promptEvent) {
       setLastOutcome("unavailable");
       return "unavailable" as const;
@@ -125,11 +150,12 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
     try {
       await promptEvent.prompt();
       const choice = await promptEvent.userChoice;
-      deferredPromptRef.current = null;
+      deferredPromptEvent = null;
       setHasDeferredPrompt(false);
       setLastOutcome(choice.outcome);
 
       if (choice.outcome === "accepted") {
+        capturedAppInstalled = true;
         setIsInstalled(true);
         if (typeof window !== "undefined") {
           clearInstallDismissedAt(window.localStorage);
@@ -138,6 +164,7 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
       } else {
         dismissSuggestion();
       }
+      notifyStoreListeners();
       return choice.outcome;
     } catch {
       setLastOutcome("unavailable");
@@ -150,13 +177,14 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
   const installState = resolvePwaInstallState({
     isInstalled,
     hasDeferredPrompt,
-    isIosSafari,
+    supportsIosInstall,
   });
 
   const isSuggestionDismissed = isDismissalActive(dismissedAtRaw);
   const showSuggestion = shouldShowInstallSuggestion({
     installState,
     dismissedAtRaw,
+    pathname,
   });
 
   const value = useMemo<PwaInstallContextValue>(

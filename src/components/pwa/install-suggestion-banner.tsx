@@ -1,15 +1,18 @@
 "use client";
 
 import React from "react";
+import { usePathname } from "next/navigation";
 import { Download, Share, X } from "lucide-react";
 import { usePwaInstall } from "@/components/pwa/pwa-install-provider";
 import { Button } from "@/components/ui/button";
+import { shouldShowBannerOnPath } from "@/lib/pwa/install-state";
 
 export function InstallSuggestionBanner() {
+  const pathname = usePathname();
   const { installState, shouldShowSuggestion, installing, triggerInstall, dismissSuggestion } =
     usePwaInstall();
 
-  if (!shouldShowSuggestion) {
+  if (!shouldShowBannerOnPath(pathname) || !shouldShowSuggestion) {
     return null;
   }
 
@@ -39,7 +42,7 @@ export function InstallSuggestionBanner() {
             </p>
             <p className="mt-0.5 font-body text-xs text-light-on-surface-variant">
               {installState === "ios_instructions"
-                ? 'In Safari, tap Share and choose "Add to Home Screen".'
+                ? 'Tap the Share button in your browser and choose "Add to Home Screen".'
                 : "Quick access on mobile and desktop without opening a browser tab."}
             </p>
           </div>

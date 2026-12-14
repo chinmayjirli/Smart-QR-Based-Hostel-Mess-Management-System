@@ -20,6 +20,7 @@ import {
   useRealtimeStatus,
 } from "@/components/realtime/realtime-provider";
 import { formatInr } from "@/lib/money/paise";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { formatIstDateTime } from "@/lib/time/ist";
 
 const PRIMARY_STUDENT_NAV = [
@@ -125,6 +126,10 @@ function StudentShellInner({
     if (!approved) return;
     try {
       const res = await fetch("/api/student/profile", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as { refundBalancePaise?: number };
       if (typeof json.refundBalancePaise === "number") {
@@ -145,6 +150,10 @@ function StudentShellInner({
     if (!approved) return;
     try {
       const res = await fetch("/api/student/notifications", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as {
         notifications?: StudentNotificationItem[];
@@ -270,6 +279,7 @@ function StudentShellInner({
     disconnect();
     setNotifications([]);
     setUnreadCount(0);
+    clearAllAccountOfflineData();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
   };

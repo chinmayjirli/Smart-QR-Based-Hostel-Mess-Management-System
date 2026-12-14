@@ -9,6 +9,7 @@ import { MM_EASE, MM_SPRING } from "@/components/motion/student-motion";
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { formatIstDateTime, getDefaultQrMealTarget } from "@/lib/time/ist";
 
 interface PassPayload {
@@ -55,7 +56,13 @@ export default function StudentQrPage() {
 
   useEffect(() => {
     fetch("/api/student/profile")
-      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => {
+        if (r.status === 401 || r.status === 403) {
+          clearAllAccountOfflineData();
+          return null;
+        }
+        return r.ok ? r.json() : null;
+      })
       .then((json: StudentBrief | null) => {
         if (json) setProfile(json);
       })
@@ -74,6 +81,9 @@ export default function StudentQrPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mealDate, mealType }),
       });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+      }
       const json = (await res.json()) as PassPayload & { error?: { message: string } };
       if (!res.ok) {
         setError(json.error?.message ?? "QR pass unavailable.");
@@ -82,7 +92,9 @@ export default function StudentQrPage() {
       setPassData(json);
       setServerOffsetMs(json.serverTimeMs - Date.now());
     } catch {
-      setError("Network error while fetching QR pass.");
+      setError(
+        "Offline: rotating QR passes cannot be issued or validated without an internet connection."
+      );
     } finally {
       setLoading(false);
     }

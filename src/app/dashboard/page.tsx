@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, MealType, PlanType, SubscriptionStatus } from "@prisma/client";
@@ -16,6 +16,11 @@ import {
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
 import { formatInr } from "@/lib/money/paise";
+import {
+  clearAllAccountOfflineData,
+  readStudentDashboardSnapshot,
+  saveStudentDashboardSnapshot,
+} from "@/lib/pwa/offline-cache";
 import { formatIstDateTime, formatIstMinutes, nowIst, toIstDateString } from "@/lib/time/ist";
 
 interface StudentPortalPayload {
@@ -137,6 +142,8 @@ export default function StudentDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [lastChecked, setLastChecked] = useState<string>("");
+  const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<number | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
 
   const [reapplyName, setReapplyName] = useState("");
   const [reapplyUsn, setReapplyUsn] = useState("");
@@ -149,10 +156,14 @@ export default function StudentDashboardPage() {
     try {
       const res = await fetch("/api/student/profile");
       if (res.status === 401) {
+        clearAllAccountOfflineData();
+        setOfflineSnapshotAt(null);
         router.push("/login?expired=1");
         return;
       }
       if (res.status === 403) {
+        clearAllAccountOfflineData();
+        setOfflineSnapshotAt(null);
         router.push("/login");
         return;
       }
@@ -162,9 +173,17 @@ export default function StudentDashboardPage() {
         return;
       }
       if (json.approvalStatus !== ApprovalStatus.APPROVED) {
+        clearAllAccountOfflineData();
+        setOfflineSnapshotAt(null);
         router.replace("/pending");
         return;
       }
+
+      // Clear any leftover offline snapshot belonging to another account
+      readStudentDashboardSnapshot({ expectedUserId: json.id });
+      activeUserIdRef.current = json.id;
+      setOfflineSnapshotAt(null);
+      setError(null);
       setData(json);
       setReapplyName(json.name);
       setReapplyUsn(json.usn ?? json.releasedUsn ?? "");
@@ -177,17 +196,84 @@ export default function StudentDashboardPage() {
           fetch("/api/student/menu?days=1"),
           fetch("/api/student/meals?days=1"),
         ]);
+        let loadedTodayMenu: TodayMenuMeal[] = [];
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { days?: Array<{ meals?: TodayMenuMeal[] }> };
-          setTodayMenu(menuJson.days?.[0]?.meals ?? []);
+          loadedTodayMenu = menuJson.days?.[0]?.meals ?? [];
+          setTodayMenu(loadedTodayMenu);
         }
         if (mealsRes.ok) {
           const mealsJson = (await mealsRes.json()) as { meals?: TodayMealStatus[] };
           setTodayStatuses((mealsJson.meals ?? []).filter((m) => m.mealDate === today));
         }
+        const currentActiveSub =
+          json.subscriptions.find((s) => s.status === SubscriptionStatus.ACTIVE) ?? null;
+        saveStudentDashboardSnapshot({
+          userId: json.id,
+          name: json.name,
+          messId: json.messId,
+          roomNumber: json.roomNumber,
+          approvalStatus: json.approvalStatus,
+          planType: currentActiveSub?.planType ?? null,
+          planStartDate: currentActiveSub?.startDate ?? null,
+          planEndDate: currentActiveSub?.endDate ?? null,
+          lifecycleState: json.lifecycle.state,
+          todayMenu: loadedTodayMenu,
+        });
       }
     } catch {
-      setError("Network error.");
+      const snapshot = readStudentDashboardSnapshot({ expectedUserId: activeUserIdRef.current });
+      if (snapshot) {
+        activeUserIdRef.current = snapshot.userId;
+        setOfflineSnapshotAt(snapshot.cachedAt);
+        setError(null);
+        setTodayMenu(snapshot.todayMenu);
+        setTodayStatuses([]);
+        setData({
+          id: snapshot.userId,
+          name: snapshot.name,
+          email: "",
+          usn: null,
+          releasedUsn: null,
+          messId: snapshot.messId,
+          roomNumber: snapshot.roomNumber,
+          approvalStatus: ApprovalStatus.APPROVED,
+          rejectionReason: null,
+          suspensionReason: null,
+          submittedAt: new Date(snapshot.cachedAt).toISOString(),
+          renewalRequestedAt: null,
+          photoThumbUrl: "",
+          refundBalancePaise: 0,
+          feePaidCapPaise: 0,
+          unreadNotifications: 0,
+          lifecycle: {
+            state: snapshot.lifecycleState,
+            daysUntilEnd: null,
+            graceEndDate: null,
+            canViewAndEat: false,
+            canCancel: false,
+          },
+          subscriptions:
+            snapshot.planType && snapshot.planStartDate && snapshot.planEndDate
+              ? [
+                  {
+                    id: "offline-snapshot",
+                    planType: snapshot.planType,
+                    amountPaidPaise: 0,
+                    paymentMode: "OFFLINE",
+                    referenceNote: null,
+                    startDate: snapshot.planStartDate,
+                    endDate: snapshot.planEndDate,
+                    graceDays: 5,
+                    status: SubscriptionStatus.ACTIVE,
+                  },
+                ]
+              : [],
+        });
+      } else {
+        setOfflineSnapshotAt(null);
+        setError("Network error.");
+      }
     } finally {
       setLoading(false);
       setCheckingStatus(false);
@@ -264,6 +350,7 @@ export default function StudentDashboardPage() {
   };
 
   const activeSub = data?.subscriptions.find((s) => s.status === SubscriptionStatus.ACTIVE);
+  const isOfflineSnapshot = offlineSnapshotAt !== null;
   const isApproved = data?.approvalStatus === ApprovalStatus.APPROVED;
   const isPending = data?.approvalStatus === ApprovalStatus.PENDING;
   const firstName = data?.name.split(" ")[0] ?? "";
@@ -276,7 +363,7 @@ export default function StudentDashboardPage() {
     <StudentShell
       userLabel={data?.id}
       approved={isApproved}
-      refundBalancePaise={data?.refundBalancePaise}
+      refundBalancePaise={isOfflineSnapshot ? undefined : data?.refundBalancePaise}
       mobileBg={isPending ? "/images/pending-mobile-bg.png" : "/images/dashboard-mobile-bg.png"}
       desktopBg={isPending ? "/images/pending-desktop-bg.png" : "/images/dashboard-desktop-bg.png"}
     >
@@ -308,6 +395,14 @@ export default function StudentDashboardPage() {
         <Alert variant="destructive">{error}</Alert>
       ) : data ? (
         <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+          {offlineSnapshotAt !== null && (
+            <Alert variant="warning">
+              Offline mode — showing basic snapshot from{" "}
+              <strong className="font-mono">{formatIstDateTime(new Date(offlineSnapshotAt))}</strong>{" "}
+              (valid for 24 hours). Live QR passes, cancellations, refund balances, and plan
+              eligibility require an internet connection.
+            </Alert>
+          )}
           <AnimatePresence>
             {error && (
               <motion.div
@@ -677,21 +772,29 @@ export default function StudentDashboardPage() {
                     className="relative z-10 flex flex-wrap items-center justify-between gap-gutter-sm pt-gutter-sm border-t border-light-outline-variant"
                   >
                     <div className="flex items-center gap-gutter-sm group">
-                      <div className="w-10 h-10 rounded overflow-hidden border border-light-outline-variant shrink-0 bg-light-surface-subtle">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={data.photoThumbUrl}
-                          alt={`${data.name} verified profile photo`}
-                          className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        />
+                      <div className="w-10 h-10 rounded overflow-hidden border border-light-outline-variant shrink-0 bg-light-surface-subtle flex items-center justify-center">
+                        {data.photoThumbUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={data.photoThumbUrl}
+                            alt={`${data.name} verified profile photo`}
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        ) : (
+                          <span className="font-label text-label-md text-light-primary">
+                            {firstName.slice(0, 2).toUpperCase() || "MM"}
+                          </span>
+                        )}
                       </div>
                       <div className="flex flex-col text-xs">
                         <span className="font-label text-label-md text-light-on-surface">
-                          {data.name} · {data.usn}
+                          {data.usn ? `${data.name} · ${data.usn}` : data.name}
                         </span>
                         <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
                           {activeSub
-                            ? `Valid ${activeSub.startDate} to ${activeSub.endDate} · Cap ${formatInr(data.feePaidCapPaise)}`
+                            ? isOfflineSnapshot
+                              ? `Valid ${activeSub.startDate} to ${activeSub.endDate} · Offline snapshot`
+                              : `Valid ${activeSub.startDate} to ${activeSub.endDate} · Cap ${formatInr(data.feePaidCapPaise)}`
                             : "No active subscription"}
                         </span>
                       </div>
@@ -708,23 +811,24 @@ export default function StudentDashboardPage() {
                         href="/notifications"
                         className="px-2.5 py-1 rounded bg-light-surface-subtle border border-light-outline-variant font-label text-label-md text-light-on-surface hover:bg-light-surface-container-low transition duration-150 hover:-translate-y-0.5 active:scale-[0.97]"
                       >
-                        Alerts ({data.unreadNotifications})
+                        {isOfflineSnapshot ? "Alerts" : `Alerts (${data.unreadNotifications})`}
                       </Link>
-                      {(data.lifecycle.state === "GRACE" ||
-                        data.lifecycle.state === "EXPIRED" ||
-                        (data.lifecycle.daysUntilEnd !== null &&
-                          data.lifecycle.daysUntilEnd <= 5)) && (
-                        <motion.button
-                          type="button"
-                          whileHover={{ y: -1 }}
-                          whileTap={{ scale: 0.96 }}
-                          onClick={handleRequestRenewal}
-                          disabled={Boolean(data.renewalRequestedAt)}
-                          className="px-2.5 py-1 rounded bg-light-warning-container border border-light-warning font-label text-label-md text-light-on-warning-container disabled:opacity-60 transition"
-                        >
-                          {data.renewalRequestedAt ? "Renewal Requested" : "Request Renewal"}
-                        </motion.button>
-                      )}
+                      {!isOfflineSnapshot &&
+                        (data.lifecycle.state === "GRACE" ||
+                          data.lifecycle.state === "EXPIRED" ||
+                          (data.lifecycle.daysUntilEnd !== null &&
+                            data.lifecycle.daysUntilEnd <= 5)) && (
+                          <motion.button
+                            type="button"
+                            whileHover={{ y: -1 }}
+                            whileTap={{ scale: 0.96 }}
+                            onClick={handleRequestRenewal}
+                            disabled={Boolean(data.renewalRequestedAt)}
+                            className="px-2.5 py-1 rounded bg-light-warning-container border border-light-warning font-label text-label-md text-light-on-warning-container disabled:opacity-60 transition"
+                          >
+                            {data.renewalRequestedAt ? "Renewal Requested" : "Request Renewal"}
+                          </motion.button>
+                        )}
                     </div>
                   </motion.div>
                 </motion.div>
@@ -743,10 +847,16 @@ export default function StudentDashboardPage() {
                         className="relative flex h-2 w-2 items-center justify-center"
                         aria-hidden="true"
                       >
-                        <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
-                        <span className="relative inline-flex h-2 w-2 rounded-full bg-light-success" />
+                        {!isOfflineSnapshot && (
+                          <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
+                        )}
+                        <span
+                          className={`relative inline-flex h-2 w-2 rounded-full ${
+                            isOfflineSnapshot ? "bg-light-warning" : "bg-light-success"
+                          }`}
+                        />
                       </span>
-                      <span>Live Mess QR</span>
+                      <span>{isOfflineSnapshot ? "QR Offline" : "Live Mess QR"}</span>
                     </span>
                     <span className="font-label text-label-md px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container">
                       {data.messId}
@@ -786,24 +896,38 @@ export default function StudentDashboardPage() {
 
                   <motion.div
                     className="w-full"
-                    whileHover={{ scale: 1.015 }}
-                    whileTap={{ scale: 0.97 }}
+                    whileHover={isOfflineSnapshot ? undefined : { scale: 1.015 }}
+                    whileTap={isOfflineSnapshot ? undefined : { scale: 0.97 }}
                     transition={MM_SPRING}
                   >
-                    <Link
-                      id="btn-open-qr"
-                      href="/qr"
-                      className="group w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg lg:text-label-md shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container"
-                    >
-                      <span
-                        className="material-symbols-outlined text-body-lg lg:text-body-md transition-transform duration-200 group-hover:rotate-6"
-                        aria-hidden="true"
+                    {isOfflineSnapshot ? (
+                      <button
+                        id="btn-open-qr"
+                        type="button"
+                        disabled
+                        className="w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant font-label text-label-lg lg:text-label-md opacity-70 cursor-not-allowed"
                       >
-                        qr_code_2
-                      </span>
-                      <span className="lg:hidden">Show Mess QR Pass</span>
-                      <span className="hidden lg:inline">Open Rotating QR Pass</span>
-                    </Link>
+                        <span className="material-symbols-outlined text-body-lg lg:text-body-md" aria-hidden="true">
+                          wifi_off
+                        </span>
+                        <span>QR Pass Requires Internet</span>
+                      </button>
+                    ) : (
+                      <Link
+                        id="btn-open-qr"
+                        href="/qr"
+                        className="group w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg lg:text-label-md shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container"
+                      >
+                        <span
+                          className="material-symbols-outlined text-body-lg lg:text-body-md transition-transform duration-200 group-hover:rotate-6"
+                          aria-hidden="true"
+                        >
+                          qr_code_2
+                        </span>
+                        <span className="lg:hidden">Show Mess QR Pass</span>
+                        <span className="hidden lg:inline">Open Rotating QR Pass</span>
+                      </Link>
+                    )}
                   </motion.div>
                 </motion.div>
               </section>
@@ -858,7 +982,9 @@ export default function StudentDashboardPage() {
                         isCurrent && mealWindow.isActiveNow && mealWindow.progressPct !== null;
                       const isCancelled = Boolean(mealStatus?.isCancelled);
                       const canCancel =
-                        mealStatus && new Date(mealStatus.cutoffUtc).getTime() > Date.now();
+                        !isOfflineSnapshot &&
+                        mealStatus &&
+                        new Date(mealStatus.cutoffUtc).getTime() > Date.now();
                       return (
                         <motion.div
                           key={row.type}
@@ -942,7 +1068,13 @@ export default function StudentDashboardPage() {
                               </motion.button>
                             ) : (
                               <span className="font-label text-label-sm lg:text-label-md px-2.5 py-0.5 rounded-full bg-light-surface text-light-on-surface shrink-0">
-                                {isCancelled ? "Cancelled" : showLiveTimeline ? "Active" : "Closed"}
+                                {isOfflineSnapshot
+                                  ? "Offline"
+                                  : isCancelled
+                                    ? "Cancelled"
+                                    : showLiveTimeline
+                                      ? "Active"
+                                      : "Closed"}
                               </span>
                             )}
                           </div>

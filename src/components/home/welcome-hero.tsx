@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 
 const HEADLINES = [
   "Smart hostel dining, simplified.",
@@ -36,6 +37,7 @@ export function WelcomeHero({
 
   const handleSignOut = async () => {
     setTransitionToast("Signing out...");
+    clearAllAccountOfflineData();
     await fetch("/api/auth/logout", { method: "POST" });
     setSignedOutOverride(true);
     setTransitionToast(null);

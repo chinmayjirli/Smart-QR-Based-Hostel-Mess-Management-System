@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlanType } from "@prisma/client";
 import { AdminShell } from "@/components/layout/admin-shell";
+import { InstallAppCard } from "@/components/pwa/install-app-card";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -166,6 +167,8 @@ export default function AdminSettingsPage() {
         <h1 className="text-2xl font-bold tracking-tight">Plans, Timings &amp; Term Settings</h1>
         {error && <Alert variant="destructive">{error}</Alert>}
         {message && <Alert variant="success">{message}</Alert>}
+
+        <InstallAppCard portalLabel="Admin Command" />
 
         <Card>
           <CardHeader>

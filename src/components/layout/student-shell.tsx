@@ -33,6 +33,7 @@ const SECONDARY_STUDENT_LINKS = [
   { href: "/guests", label: "Guests" },
   { href: "/notifications", label: "Alerts" },
   { href: "/complaints", label: "Complaints" },
+  { href: "/settings", label: "Settings" },
 ] as const;
 
 interface StudentNotificationItem {
@@ -596,7 +597,7 @@ function StudentShellInner({
               className="lg:hidden overflow-hidden"
             >
               <div className="rounded-md border border-light-outline-variant bg-light-surface p-2.5 shadow-sm flex flex-col gap-2">
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {SECONDARY_STUDENT_LINKS.map((item) => {
                     const active = pathname === item.href;
                     return (

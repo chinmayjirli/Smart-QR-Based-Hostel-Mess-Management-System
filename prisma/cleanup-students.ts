@@ -72,12 +72,27 @@ async function removeLocalPhotoFiles(relativePaths: string[]): Promise<void> {
   }
 }
 
+export function assertStudentCleanupAllowed(
+  env: Record<string, string | undefined> = process.env
+): void {
+  if (env.NODE_ENV === "production") {
+    throw new Error("Refusing to run student cleanup in production (NODE_ENV=production).");
+  }
+  if (env.VERCEL_ENV === "production") {
+    throw new Error("Refusing to run student cleanup when VERCEL_ENV=production.");
+  }
+  if (env.APP_ENV === "production" || env.ENVIRONMENT === "production") {
+    throw new Error("Refusing to run student cleanup in a production environment.");
+  }
+  assertDemoSeedAllowed("demo:cleanup-students", env);
+}
+
 export async function cleanupStudentData(
   prisma: PrismaClient,
   options: StudentCleanupOptions = {}
 ): Promise<StudentCleanupResult> {
   const env = options.env ?? process.env;
-  assertDemoSeedAllowed("demo:cleanup-students", env);
+  assertStudentCleanupAllowed(env);
 
   const isConfirmed =
     options.confirm === true || env.CONFIRM_STUDENT_CLEANUP === "YES";
@@ -253,6 +268,7 @@ async function promptForConfirmation(): Promise<boolean> {
 
 async function main() {
   loadLocalEnvForCli();
+  assertStudentCleanupAllowed(process.env);
   const hasFlagConfirm = process.argv.includes("--confirm");
   const hasEnvConfirm = process.env.CONFIRM_STUDENT_CLEANUP === "YES";
   const confirmed = hasFlagConfirm || hasEnvConfirm || (await promptForConfirmation());

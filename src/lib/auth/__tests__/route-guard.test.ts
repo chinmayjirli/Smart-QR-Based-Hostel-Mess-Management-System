@@ -35,6 +35,7 @@ describe("route-guard rules", () => {
       "/dashboard",
       "/meals",
       "/qr",
+      "/settings",
       "/admin",
       "/admin/scanner",
     ]) {
@@ -46,6 +47,7 @@ describe("route-guard rules", () => {
     // Pending/rejected/suspended student may access /pending only, redirected from student & admin routes
     expect(getRouteGuardRedirect("/pending", pendingStudent)).toBeNull();
     expect(getRouteGuardRedirect("/dashboard", pendingStudent)).toBe("/pending");
+    expect(getRouteGuardRedirect("/settings", pendingStudent)).toBe("/pending");
     expect(getRouteGuardRedirect("/meals", rejectedStudent)).toBe("/pending");
     expect(getRouteGuardRedirect("/qr", suspendedStudent)).toBe("/pending");
     expect(getRouteGuardRedirect("/admin", pendingStudent)).toBe("/pending");
@@ -53,6 +55,7 @@ describe("route-guard rules", () => {
     // Approved student may access student portal routes, redirected from /pending and /admin*
     expect(getRouteGuardRedirect("/dashboard", approvedStudent)).toBeNull();
     expect(getRouteGuardRedirect("/meals", approvedStudent)).toBeNull();
+    expect(getRouteGuardRedirect("/settings", approvedStudent)).toBeNull();
     expect(getRouteGuardRedirect("/pending", approvedStudent)).toBe("/dashboard");
     expect(getRouteGuardRedirect("/admin", approvedStudent)).toBe("/dashboard");
     expect(getRouteGuardRedirect("/admin/students", approvedStudent)).toBe("/dashboard");
@@ -62,6 +65,7 @@ describe("route-guard rules", () => {
     expect(getRouteGuardRedirect("/admin/scanner", adminUser)).toBeNull();
     expect(getRouteGuardRedirect("/pending", adminUser)).toBe("/admin");
     expect(getRouteGuardRedirect("/dashboard", adminUser)).toBe("/admin");
+    expect(getRouteGuardRedirect("/settings", adminUser)).toBe("/admin");
   });
 
   it("keeps public welcome and offline menu routes accessible", () => {

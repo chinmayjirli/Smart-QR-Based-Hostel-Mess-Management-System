@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -92,6 +93,7 @@ export default function AdminLoginPage() {
         setError(json.error?.message ?? "OTP verification failed.");
         return;
       }
+      clearAllAccountOfflineData();
       router.push("/admin");
     } catch {
       setError("Network error.");

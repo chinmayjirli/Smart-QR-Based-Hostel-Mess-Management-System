@@ -20,6 +20,7 @@ import {
   useRealtimeStatus,
 } from "@/components/realtime/realtime-provider";
 import { formatInr } from "@/lib/money/paise";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { formatIstDateTime } from "@/lib/time/ist";
 
 const PRIMARY_STUDENT_NAV = [
@@ -33,6 +34,7 @@ const SECONDARY_STUDENT_LINKS = [
   { href: "/guests", label: "Guests" },
   { href: "/notifications", label: "Alerts" },
   { href: "/complaints", label: "Complaints" },
+  { href: "/settings", label: "Settings" },
 ] as const;
 
 interface StudentNotificationItem {
@@ -124,6 +126,10 @@ function StudentShellInner({
     if (!approved) return;
     try {
       const res = await fetch("/api/student/profile", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as { refundBalancePaise?: number };
       if (typeof json.refundBalancePaise === "number") {
@@ -144,6 +150,10 @@ function StudentShellInner({
     if (!approved) return;
     try {
       const res = await fetch("/api/student/notifications", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as {
         notifications?: StudentNotificationItem[];
@@ -269,6 +279,7 @@ function StudentShellInner({
     disconnect();
     setNotifications([]);
     setUnreadCount(0);
+    clearAllAccountOfflineData();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
   };
@@ -596,7 +607,7 @@ function StudentShellInner({
               className="lg:hidden overflow-hidden"
             >
               <div className="rounded-md border border-light-outline-variant bg-light-surface p-2.5 shadow-sm flex flex-col gap-2">
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {SECONDARY_STUDENT_LINKS.map((item) => {
                     const active = pathname === item.href;
                     return (

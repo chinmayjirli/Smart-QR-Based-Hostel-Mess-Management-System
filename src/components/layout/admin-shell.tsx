@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
+import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { ConnectionStatusPill } from "@/components/realtime/connection-status-pill";
 import {
   RealtimeProvider,
@@ -408,6 +409,7 @@ function AdminShellInner({
     setNotifications([]);
     setUnreadCount(0);
     setPendingApprovalsCount(0);
+    clearAllAccountOfflineData();
     await fetch("/api/auth/logout", { method: "POST" });
     window.location.assign("/");
   };

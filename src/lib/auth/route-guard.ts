@@ -14,6 +14,7 @@ const STUDENT_APPROVED_PREFIXES = [
   "/guests",
   "/notifications",
   "/complaints",
+  "/settings",
 ];
 
 function normalizePath(pathname: string): string {

@@ -6,10 +6,12 @@ import { AppShell } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PUBLIC_MENU_CACHE_KEY, readMenuSnapshot, saveMenuSnapshot } from "@/lib/pwa/offline-cache";
+import { formatIstDateTime } from "@/lib/time/ist";
 
 interface CachedMenuPayload {
-  startDate: string;
-  endDate: string;
+  startDate?: string;
+  endDate?: string;
   days: Array<{
     mealDate: string;
     meals: Array<{
@@ -21,30 +23,27 @@ interface CachedMenuPayload {
   }>;
 }
 
-const STORAGE_KEY = "mess_offline_menu_v1";
-
 export default function MenuOfflineFallbackPage() {
   const [menu, setMenu] = useState<CachedMenuPayload | null>(null);
   const [fromLocalCache, setFromLocalCache] = useState(false);
+  const [cachedAt, setCachedAt] = useState<number | null>(null);
 
   useEffect(() => {
-    const cachedRaw = window.localStorage.getItem(STORAGE_KEY);
-    if (cachedRaw) {
-      try {
-        setMenu(JSON.parse(cachedRaw) as CachedMenuPayload);
-        setFromLocalCache(true);
-      } catch {
-        // ignore corrupt cache
-      }
+    const cached = readMenuSnapshot(PUBLIC_MENU_CACHE_KEY);
+    if (cached) {
+      setMenu(cached.menu);
+      setFromLocalCache(true);
+      setCachedAt(cached.cachedAt);
     }
 
     fetch("/api/public/menu-cache")
       .then(async (res) => {
         if (!res.ok) return;
         const json = (await res.json()) as CachedMenuPayload;
-        setMenu(json);
+        const saved = saveMenuSnapshot(json, PUBLIC_MENU_CACHE_KEY);
+        setMenu(saved.menu);
         setFromLocalCache(false);
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(json));
+        setCachedAt(saved.cachedAt);
       })
       .catch(() => undefined);
   }, []);
@@ -67,7 +66,11 @@ export default function MenuOfflineFallbackPage() {
             </p>
           </div>
           <Badge variant={fromLocalCache ? "warning" : "success"}>
-            {fromLocalCache ? "Showing Local Offline Snapshot" : "Synced Edge Cache"}
+            {fromLocalCache
+              ? cachedAt
+                ? `24h Offline Snapshot (${formatIstDateTime(new Date(cachedAt))})`
+                : "Showing 24h Offline Snapshot"
+              : "Synced 24h Cache"}
           </Badge>
         </div>
 

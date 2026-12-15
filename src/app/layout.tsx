@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import React from "react";
+import { PwaInstallProvider } from "@/components/pwa/pwa-install-provider";
 import { PwaServiceWorkerRegister } from "@/components/pwa/sw-register";
 import "./globals.css";
 
@@ -37,7 +38,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="min-h-screen bg-light-surface-subtle font-body text-light-on-surface antialiased">
         <PwaServiceWorkerRegister />
-        {children}
+        <PwaInstallProvider>{children}</PwaInstallProvider>
       </body>
     </html>
   );

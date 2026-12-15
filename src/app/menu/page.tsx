@@ -1,12 +1,20 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { MealType } from "@prisma/client";
 import { AnimatePresence, motion } from "motion/react";
 import { StudentShell } from "@/components/layout/student-shell";
 import { DishVisualThumb, MM_EASE, MM_SPRING } from "@/components/motion/student-motion";
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
-import { nowIst, toIstDateString } from "@/lib/time/ist";
+import { Alert } from "@/components/ui/alert";
+import {
+  clearAllAccountOfflineData,
+  readMenuSnapshot,
+  saveMenuSnapshot,
+  STUDENT_MENU_SNAPSHOT_KEY,
+} from "@/lib/pwa/offline-cache";
+import { formatIstDateTime, nowIst, toIstDateString } from "@/lib/time/ist";
 
 interface MenuDayDto {
   mealDate: string;
@@ -39,24 +47,42 @@ function resolveServingMeal(minutes: number): MealType | null {
 }
 
 export default function StudentMenuPage() {
+  const router = useRouter();
   const [days, setDays] = useState<MenuDayDto[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>(() => toIstDateString());
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [menuHighlight, setMenuHighlight] = useState(false);
+  const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<number | null>(null);
 
   const loadMenu = useCallback(async () => {
     try {
       const res = await fetch("/api/student/menu?days=28", { cache: "no-store" });
+      if (res.status === 401 || res.status === 403) {
+        clearAllAccountOfflineData();
+        setOfflineSnapshotAt(null);
+        router.push("/login");
+        return;
+      }
       if (!res.ok) return;
       const json = (await res.json()) as { days?: MenuDayDto[] };
       const loaded = json.days ?? [];
+      setOfflineSnapshotAt(null);
       setDays(loaded);
       setSelectedDate((prev) => prev || loaded[0]?.mealDate || toIstDateString());
+      saveMenuSnapshot({ days: loaded }, STUDENT_MENU_SNAPSHOT_KEY);
+    } catch {
+      const cached = readMenuSnapshot(STUDENT_MENU_SNAPSHOT_KEY);
+      if (cached) {
+        const cachedDays = cached.menu.days as MenuDayDto[];
+        setDays(cachedDays);
+        setSelectedDate((prev) => prev || cachedDays[0]?.mealDate || toIstDateString());
+        setOfflineSnapshotAt(cached.cachedAt);
+      }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     void loadMenu();
@@ -93,6 +119,13 @@ export default function StudentMenuPage() {
         onResync={() => void loadMenu()}
       />
       <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
+        {offlineSnapshotAt !== null && (
+          <Alert variant="warning">
+            Offline mode — showing 24-hour cached menu snapshot from{" "}
+            <strong className="font-mono">{formatIstDateTime(new Date(offlineSnapshotAt))}</strong>.
+            Live menu edits and meal closures will sync when reconnected.
+          </Alert>
+        )}
         {/* Hero Menu Header & Day Selector Bar */}
         <section className="bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col gap-gutter-sm lg:gap-gutter-md animate-surface-enter">
           <div className="flex flex-wrap items-center justify-between gap-gutter-sm lg:gap-gutter-md">

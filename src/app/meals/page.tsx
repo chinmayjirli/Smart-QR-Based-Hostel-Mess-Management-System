@@ -107,14 +107,24 @@ export default function StudentMealsPage() {
   const [message, setMessage] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
-    const [menuRes, mealsRes] = await Promise.all([
-      fetch(`/api/student/menu?days=${rangeDays}`),
-      fetch(`/api/student/meals?days=14`),
-    ]);
-    const menuJson = (await menuRes.json()) as { days?: MenuDayDto[] };
-    const mealsJson = (await mealsRes.json()) as { meals?: UpcomingMealDto[] };
-    setMenuDays(menuJson.days ?? []);
-    setUpcomingMeals(mealsJson.meals ?? []);
+    try {
+      const [menuRes, mealsRes] = await Promise.all([
+        fetch(`/api/student/menu?days=${rangeDays}`),
+        fetch(`/api/student/meals?days=14`),
+      ]);
+      if (!menuRes.ok || !mealsRes.ok) {
+        const failed = !menuRes.ok ? menuRes : mealsRes;
+        const errJson = (await failed.json().catch(() => ({}))) as { error?: { message: string } };
+        setError(errJson.error?.message ?? "Unable to load meal schedule right now.");
+        return;
+      }
+      const menuJson = (await menuRes.json()) as { days?: MenuDayDto[] };
+      const mealsJson = (await mealsRes.json()) as { meals?: UpcomingMealDto[] };
+      setMenuDays(menuJson.days ?? []);
+      setUpcomingMeals(mealsJson.meals ?? []);
+    } catch {
+      setError("Network error while loading your meal schedule.");
+    }
   }, [rangeDays]);
 
   useEffect(() => {
@@ -124,29 +134,37 @@ export default function StudentMealsPage() {
   const cancelSingle = async (mealDate: string, meals: MealType[]) => {
     setError(null);
     setMessage(null);
-    const res = await fetch("/api/student/cancellations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dates: [mealDate], meals }),
-    });
-    const json = (await res.json()) as { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Could not cancel.");
-    setMessage(`Cancelled ${meals.join(", ")} on ${mealDate}.`);
-    await loadData();
+    try {
+      const res = await fetch("/api/student/cancellations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dates: [mealDate], meals }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Could not cancel.");
+      setMessage(`Cancelled ${meals.join(", ")} on ${mealDate}.`);
+      await loadData();
+    } catch {
+      setError("Network error while cancelling meal.");
+    }
   };
 
   const uncancelSingle = async (mealDate: string, mealType: MealType) => {
     setError(null);
     setMessage(null);
-    const res = await fetch("/api/student/cancellations/uncancel", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealDate, mealType }),
-    });
-    const json = (await res.json()) as { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Could not un-cancel.");
-    setMessage(`Restored ${mealType} on ${mealDate}.`);
-    await loadData();
+    try {
+      const res = await fetch("/api/student/cancellations/uncancel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mealDate, mealType }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Could not un-cancel.");
+      setMessage(`Restored ${mealType} on ${mealDate}.`);
+      await loadData();
+    } catch {
+      setError("Network error while restoring meal.");
+    }
   };
 
   const handleMultiDayCancel = async (e: React.FormEvent) => {
@@ -159,38 +177,46 @@ export default function StudentMealsPage() {
       dates.push(cur);
       cur = addIstDays(cur, 1);
     }
-    const res = await fetch("/api/student/cancellations", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dates, meals: multiMeals }),
-    });
-    const json = (await res.json()) as {
-      cancelled?: Array<{ mealDate: string }>;
-      error?: { message: string };
-    };
-    if (!res.ok) return setError(json.error?.message ?? "Multi-day cancellation failed.");
-    setMessage(`Cancelled ${json.cancelled?.length ?? 0} meal slots.`);
-    await loadData();
+    try {
+      const res = await fetch("/api/student/cancellations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dates, meals: multiMeals }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        cancelled?: Array<{ mealDate: string }>;
+        error?: { message: string };
+      };
+      if (!res.ok) return setError(json.error?.message ?? "Multi-day cancellation failed.");
+      setMessage(`Cancelled ${json.cancelled?.length ?? 0} meal slots.`);
+      await loadData();
+    } catch {
+      setError("Network error while cancelling multi-day meals.");
+    }
   };
 
   const handleSubmitRating = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setMessage(null);
-    const res = await fetch("/api/student/ratings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        mealDate: toIstDateString(),
-        mealType: ratingMeal,
-        score: ratingScore,
-        comment: ratingComment || undefined,
-      }),
-    });
-    const json = (await res.json()) as { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Rating submission failed.");
-    setMessage(`Saved your ${ratingScore}/5 rating for today's ${ratingMeal}.`);
-    setRatingComment("");
+    try {
+      const res = await fetch("/api/student/ratings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mealDate: toIstDateString(),
+          mealType: ratingMeal,
+          score: ratingScore,
+          comment: ratingComment || undefined,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Rating submission failed.");
+      setMessage(`Saved your ${ratingScore}/5 rating for today's ${ratingMeal}.`);
+      setRatingComment("");
+    } catch {
+      setError("Network error while submitting meal rating.");
+    }
   };
 
   const toggleCalendarDay = (dayNum: number) => {

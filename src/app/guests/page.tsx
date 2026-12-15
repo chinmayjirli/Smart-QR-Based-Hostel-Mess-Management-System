@@ -36,18 +36,27 @@ export default function StudentGuestsPage() {
   const [message, setMessage] = useState<string | null>(null);
 
   const loadBookings = useCallback(async () => {
-    const res = await fetch("/api/student/guests");
-    const json = (await res.json()) as { bookings?: GuestBookingDto[] };
-    const list = json.bookings ?? [];
-    setBookings(list);
-
-    const nextMap: Record<string, string> = {};
-    for (const b of list) {
-      for (const qt of b.qrTokens) {
-        nextMap[qt.code] = await QRCode.toDataURL(qt.token, { width: 160, margin: 1 });
+    try {
+      const res = await fetch("/api/student/guests");
+      if (!res.ok) {
+        const errJson = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+        setError(errJson.error?.message ?? "Unable to load guest bookings.");
+        return;
       }
+      const json = (await res.json()) as { bookings?: GuestBookingDto[] };
+      const list = json.bookings ?? [];
+      setBookings(list);
+
+      const nextMap: Record<string, string> = {};
+      for (const b of list) {
+        for (const qt of b.qrTokens) {
+          nextMap[qt.code] = await QRCode.toDataURL(qt.token, { width: 160, margin: 1 });
+        }
+      }
+      setQrMap(nextMap);
+    } catch {
+      setError("Network error while loading guest bookings.");
     }
-    setQrMap(nextMap);
   }, []);
 
   useEffect(() => {
@@ -58,15 +67,19 @@ export default function StudentGuestsPage() {
     e.preventDefault();
     setError(null);
     setMessage(null);
-    const res = await fetch("/api/student/guests", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mealDate, mealType, guestCount, paymentMode }),
-    });
-    const json = (await res.json()) as { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Guest booking failed.");
-    setMessage("Pre-booked veg guest pass(es) created.");
-    await loadBookings();
+    try {
+      const res = await fetch("/api/student/guests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mealDate, mealType, guestCount, paymentMode }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+      if (!res.ok) return setError(json.error?.message ?? "Guest booking failed.");
+      setMessage("Pre-booked veg guest pass(es) created.");
+      await loadBookings();
+    } catch {
+      setError("Network error while creating guest booking.");
+    }
   };
 
   return (

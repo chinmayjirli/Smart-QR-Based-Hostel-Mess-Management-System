@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/errors";
-import { extractClientIp } from "@/lib/security/rate-limit";
+import { enforceAdminAiRateLimit, extractClientIp } from "@/lib/security/rate-limit";
 import {
   getOrGenerateScaledIngredients,
   listCachedRecipes,
@@ -48,7 +48,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth(Role.ADMIN);
+    const { user } = await requireAuth(Role.ADMIN);
+    await enforceAdminAiRateLimit(user.id);
     const body = await req.json();
     const parsed = generateSchema.parse(body);
     const result = await getOrGenerateScaledIngredients(parsed);

@@ -460,6 +460,130 @@ model RecipeCache {
   @@map("recipes_cache")
 }
 
+enum RecipeStatus {
+  SAMPLE_UNVERIFIED
+  DRAFT
+  APPROVED
+  ARCHIVED
+}
+
+model Recipe {
+  id                 String             @id @default(cuid())
+  normalizedDishName String             @unique @map("normalized_dish_name")
+  displayName        String             @map("display_name")
+  mealCategory       MealType           @map("meal_category")
+  isVegetarian       Boolean            @default(true) @map("is_vegetarian")
+  description        String?
+  prepNotes          String?            @map("prep_notes")
+  status             RecipeStatus       @default(SAMPLE_UNVERIFIED)
+  version            Int                @default(1)
+  source             String             @default("CURATED_SAMPLE")
+  createdById        String?            @map("created_by_id")
+  editedById         String?            @map("edited_by_id")
+  approvedById       String?            @map("approved_by_id")
+  approvedAt         DateTime?          @map("approved_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  ingredients        RecipeIngredient[]
+  versions           RecipeVersion[]
+  recommendations    AiRecommendation[]
+
+  @@index([status, mealCategory])
+  @@map("recipes")
+}
+
+model RecipeIngredient {
+  id                 String   @id @default(cuid())
+  recipeId           String   @map("recipe_id")
+  name               String
+  normalizedName     String   @map("normalized_name")
+  quantityPerServing Float    @map("quantity_per_serving")
+  unit               String
+  sortOrder          Int      @default(0) @map("sort_order")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  recipe             Recipe   @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([recipeId, normalizedName])
+  @@index([recipeId, sortOrder])
+  @@map("recipe_ingredients")
+}
+
+model RecipeVersion {
+  id                      String       @id @default(cuid())
+  recipeId                String       @map("recipe_id")
+  version                 Int
+  displayName             String       @map("display_name")
+  mealCategory            MealType     @map("meal_category")
+  isVegetarian            Boolean      @default(true) @map("is_vegetarian")
+  description             String?
+  prepNotes               String?      @map("prep_notes")
+  status                  RecipeStatus
+  ingredientsSnapshotJson Json         @map("ingredients_snapshot_json")
+  changedById             String?      @map("changed_by_id")
+  changeReason            String?      @map("change_reason")
+  createdAt               DateTime     @default(now()) @map("created_at")
+
+  recipe                  Recipe       @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  @@unique([recipeId, version])
+  @@index([recipeId, createdAt(sort: Desc)])
+  @@map("recipe_versions")
+}
+
+enum RecommendationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  APPLIED
+  STALE
+}
+
+model AiRecommendation {
+  id                   String               @id @default(cuid())
+  mealDate             String               @map("meal_date")
+  mealType             MealType             @map("meal_type")
+  menuSource           String               @map("menu_source")
+  currentDishes        String[]             @map("current_dishes")
+  targetDishToReplace  String?              @map("target_dish_to_replace")
+  proposedDishes       String[]             @map("proposed_dishes")
+  suggestedDish        String               @map("suggested_dish")
+  alternativeDishes    String[]             @map("alternative_dishes")
+  repetitiveDishes     String[]             @map("repetitive_dishes")
+  varietySuggestions   String[]             @map("variety_suggestions")
+  reasoning            String
+  dataConsideredJson   Json                 @map("data_considered_json")
+  missingDataNotes     String?              @map("missing_data_notes")
+  insufficientContext  Boolean              @default(false) @map("insufficient_context")
+  recipeId             String?              @map("recipe_id")
+  recipeVersion        Int?                 @map("recipe_version")
+  recipeAvailability   String               @map("recipe_availability")
+  mealCountUsed        Int                  @map("meal_count_used")
+  mealCountLocked      Boolean              @default(false) @map("meal_count_locked")
+  isMealClosedSnapshot Boolean              @default(false) @map("is_meal_closed_snapshot")
+  contextFingerprint   String               @map("context_fingerprint")
+  ingredientSummaryJson Json?               @map("ingredient_summary_json")
+  provider             String
+  model                String
+  status               RecommendationStatus @default(PENDING)
+  generatedById        String               @map("generated_by_id")
+  reviewedById         String?              @map("reviewed_by_id")
+  reviewedAt           DateTime?            @map("reviewed_at")
+  reviewNote           String?              @map("review_note")
+  appliedById          String?              @map("applied_by_id")
+  appliedAt            DateTime?            @map("applied_at")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+
+  recipe               Recipe?              @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+
+  @@index([status, mealDate, mealType])
+  @@index([createdAt(sort: Desc)])
+  @@map("ai_recommendations")
+}
+
 model OtpCode {
   id            String     @id @default(cuid())
   email         String
@@ -549,4 +673,26 @@ model ScanEvent {
   @@index([adminId, createdAt(sort: Desc)])
   @@index([passId])
   @@map("scan_events")
+}
+
+model MealWasteLog {
+  id                             String   @id @default(cuid())
+  mealDate                       String   @map("meal_date")
+  mealType                       MealType @map("meal_type")
+  preparedServings               Int      @map("prepared_servings")
+  servedServings                 Int      @map("served_servings")
+  servedExceedsPreparedException String?  @map("served_exceeds_prepared_exception")
+  leftoverFoodKg                 Float    @map("leftover_food_kg")
+  comparablePreparedKg           Float?   @map("comparable_prepared_kg")
+  ingredientWastageJson          Json?    @map("ingredient_wastage_json")
+  notes                          String?
+  revisionCount                  Int      @default(1) @map("revision_count")
+  recordedById                   String   @map("recorded_by_id")
+  updatedById                    String?  @map("updated_by_id")
+  createdAt                      DateTime @default(now()) @map("created_at")
+  updatedAt                      DateTime @updatedAt @map("updated_at")
+
+  @@unique([mealDate, mealType])
+  @@index([mealDate(sort: Desc), mealType])
+  @@map("meal_waste_logs")
 }

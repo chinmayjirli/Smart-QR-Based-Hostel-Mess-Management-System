@@ -1,291 +1,387 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { MealType, RecommendationStatus } from "@prisma/client";
+import { useRouter } from "next/navigation";
+import { MotionConfig } from "motion/react";
+import { AiOverviewPanel } from "@/components/admin/ai/ai-overview-panel";
+import { ApprovalReviewPanel } from "@/components/admin/ai/approval-review-panel";
+import { FoodWastePanel } from "@/components/admin/ai/food-waste-panel";
+import { IngredientPlanningPanel } from "@/components/admin/ai/ingredient-planning-panel";
+import { MealRecommendationsPanel } from "@/components/admin/ai/meal-recommendations-panel";
+import type {
+  AiRecommendationDto,
+  AuthoritativeCalculationResponseDto,
+  ProviderStatusDto,
+  RecommendationCountsDto,
+  ResolvedMealDto,
+} from "@/components/admin/ai/types";
 import { AdminShell } from "@/components/layout/admin-shell";
-import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { toIstDateString } from "@/lib/time/ist";
 
-type Unit = "g" | "kg" | "ml" | "l" | "pcs" | "tsp" | "tbsp";
-
-interface IngredientRow {
-  name: string;
-  quantityPerServing: number;
-  unit: Unit;
-  totalQuantity?: number;
-  displayTotal?: string;
-}
-
-interface AiHelperResponse {
-  dishName: string;
-  source: string;
-  disclaimer: string;
-  fallbackRequired: boolean;
-  message?: string;
-  ingredients: IngredientRow[];
-}
-
-interface MenuDishCoverage {
-  normalizedDishName: string;
-  displayName: string;
-  usedIn: string[];
-  status: "CACHED" | "MISSING";
-  recipeSource: string | null;
-  ingredientCount: number;
-}
+const EMPTY_COUNTS: RecommendationCountsDto = {
+  total: 0,
+  pending: 0,
+  approved: 0,
+  rejected: 0,
+  applied: 0,
+  stale: 0,
+};
 
 export default function AdminAiHelperPage() {
-  const [dishName, setDishName] = useState("Masala Dosa");
-  const [studentCount, setStudentCount] = useState(120);
-  const [result, setResult] = useState<AiHelperResponse | null>(null);
-  const [editableRows, setEditableRows] = useState<IngredientRow[]>([]);
-  const [menuDishes, setMenuDishes] = useState<MenuDishCoverage[]>([]);
-  const [coverageError, setCoverageError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const router = useRouter();
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
-  const loadRecipeCoverage = useCallback(async () => {
+  const [providerStatus, setProviderStatus] = useState<ProviderStatusDto | null>(null);
+  const [recommendations, setRecommendations] = useState<AiRecommendationDto[]>([]);
+  const [counts, setCounts] = useState<RecommendationCountsDto>(EMPTY_COUNTS);
+  const [statusFilter, setStatusFilter] = useState<"ALL" | RecommendationStatus>("ALL");
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [providerError, setProviderError] = useState<string | null>(null);
+
+  const [mealDate, setMealDate] = useState(() => toIstDateString());
+  const [mealType, setMealType] = useState<MealType>(MealType.LUNCH);
+  const [targetDishToReplace, setTargetDishToReplace] = useState("");
+  const [currentMeal, setCurrentMeal] = useState<ResolvedMealDto | null>(null);
+  const [slotCalculation, setSlotCalculation] =
+    useState<AuthoritativeCalculationResponseDto | null>(null);
+  const [contextLoading, setContextLoading] = useState(true);
+  const [contextError, setContextError] = useState<string | null>(null);
+
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
+  const [latestGenerated, setLatestGenerated] = useState<AiRecommendationDto | null>(null);
+
+  const [selectedDetail, setSelectedDetail] = useState<AiRecommendationDto | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [approvingRecipeId, setApprovingRecipeId] = useState<string | null>(null);
+
+  const loadOverviewAndQueue = useCallback(
+    async (filter: "ALL" | RecommendationStatus = statusFilter) => {
+      setOverviewLoading(true);
+      try {
+        const listUrl =
+          filter === "ALL"
+            ? "/api/admin/ai-recommendations"
+            : `/api/admin/ai-recommendations?status=${encodeURIComponent(filter)}`;
+        const [statusRes, listRes] = await Promise.all([
+          fetch("/api/admin/ai-recommendations/status", { cache: "no-store" }),
+          fetch(listUrl, { cache: "no-store" }),
+        ]);
+
+        if (statusRes.status === 401 || statusRes.status === 403 || listRes.status === 401) {
+          routerRef.current.push("/admin/login");
+          return;
+        }
+
+        if (statusRes.ok) {
+          const stJson = (await statusRes.json()) as ProviderStatusDto;
+          setProviderStatus(stJson);
+        }
+        if (listRes.ok) {
+          const listJson = (await listRes.json()) as {
+            recommendations?: AiRecommendationDto[];
+            counts?: RecommendationCountsDto;
+          };
+          setRecommendations(listJson.recommendations ?? []);
+          setCounts(listJson.counts ?? EMPTY_COUNTS);
+        }
+      } catch {
+        setProviderError("Failed to load AI provider status or recommendation queue.");
+      } finally {
+        setOverviewLoading(false);
+      }
+    },
+    [statusFilter]
+  );
+
+  const loadSlotContext = useCallback(async (dateVal: string, mealVal: MealType) => {
+    setContextLoading(true);
+    setContextError(null);
     try {
-      const res = await fetch("/api/admin/ai-ingredients", { cache: "no-store" });
-      if (!res.ok) {
-        setCoverageError("Could not load menu dish recipe coverage.");
+      const [menuRes, calcRes] = await Promise.all([
+        fetch(`/api/admin/menu?startDate=${encodeURIComponent(dateVal)}&days=1`, {
+          cache: "no-store",
+        }),
+        fetch(
+          `/api/admin/recipes/calculate?mealDate=${encodeURIComponent(dateVal)}&mealType=${encodeURIComponent(mealVal)}`,
+          { cache: "no-store" }
+        ),
+      ]);
+
+      if (menuRes.status === 401 || calcRes.status === 401) {
+        routerRef.current.push("/admin/login");
         return;
       }
-      const json = (await res.json()) as { menuDishes?: MenuDishCoverage[] };
-      setMenuDishes(json.menuDishes ?? []);
+
+      if (menuRes.ok) {
+        const menuJson = (await menuRes.json()) as {
+          days?: Array<{ meals?: ResolvedMealDto[] }>;
+        };
+        const foundMeal =
+          menuJson.days?.[0]?.meals?.find((m) => m.mealType === mealVal) ?? null;
+        setCurrentMeal(foundMeal);
+      }
+
+      if (calcRes.ok) {
+        const calcJson = (await calcRes.json()) as AuthoritativeCalculationResponseDto;
+        setSlotCalculation(calcJson);
+      } else {
+        const errJson = (await calcRes.json().catch(() => ({}))) as { error?: { message: string } };
+        setContextError(errJson.error?.message ?? "Failed to load authoritative meal calculations.");
+      }
     } catch {
-      setCoverageError("Network error while loading recipe coverage.");
+      setContextError("Network error while loading live menu and meal calculations.");
+    } finally {
+      setContextLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadRecipeCoverage();
-  }, [loadRecipeCoverage]);
+    void loadOverviewAndQueue(statusFilter);
+  }, [loadOverviewAndQueue, statusFilter]);
+
+  useEffect(() => {
+    void loadSlotContext(mealDate, mealType);
+  }, [loadSlotContext, mealDate, mealType]);
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setMessage(null);
-    setLoading(true);
+    setGenerating(true);
+    setGenError(null);
+    setProviderError(null);
+    setActionError(null);
+    setActionSuccess(null);
+
     try {
-      const res = await fetch("/api/admin/ai-ingredients", {
+      const res = await fetch("/api/admin/ai-recommendations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ dishName, studentCount }),
+        body: JSON.stringify({
+          mealDate,
+          mealType,
+          targetDishToReplace: targetDishToReplace || null,
+        }),
       });
-      const json = (await res.json()) as AiHelperResponse & { error?: { message: string } };
-      if (!res.ok) return setError(json.error?.message ?? "Request failed.");
-      setResult(json);
-      if (json.ingredients.length > 0) {
-        setEditableRows(json.ingredients);
-        void loadRecipeCoverage();
-      } else {
-        setEditableRows([{ name: "", quantityPerServing: 50, unit: "g" }]);
+
+      const json = (await res.json()) as {
+        recommendation?: AiRecommendationDto;
+        error?: { message: string; code?: string };
+      };
+
+      if (!res.ok) {
+        const msg = json.error?.message ?? "Failed to generate AI recommendation.";
+        setGenError(msg);
+        setProviderError(msg);
+        return;
       }
+
+      if (json.recommendation) {
+        setLatestGenerated(json.recommendation);
+        setSelectedDetail(json.recommendation);
+      }
+      await loadOverviewAndQueue(statusFilter);
     } catch {
-      setError("Network error.");
+      const msg = "Network error while generating recommendation.";
+      setGenError(msg);
+      setProviderError(msg);
     } finally {
-      setLoading(false);
+      setGenerating(false);
     }
   };
 
-  const handleSaveEdits = async () => {
-    setError(null);
-    setMessage(null);
-    const cleaned = editableRows.filter(
-      (r) => r.name.trim().length > 0 && r.quantityPerServing > 0
-    );
-    if (cleaned.length === 0) return setError("Add at least one valid ingredient.");
+  const handleInspectDetail = async (id: string) => {
+    setDetailLoading(true);
+    setActionError(null);
+    try {
+      const res = await fetch(`/api/admin/ai-recommendations/${encodeURIComponent(id)}`, {
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        recommendation?: AiRecommendationDto;
+        error?: { message: string };
+      };
+      if (!res.ok || !json.recommendation) {
+        setActionError(json.error?.message ?? "Could not load recommendation details.");
+        return;
+      }
+      setSelectedDetail(json.recommendation);
+    } catch {
+      setActionError("Network error while fetching recommendation details.");
+    } finally {
+      setDetailLoading(false);
+    }
+  };
 
-    const res = await fetch("/api/admin/ai-ingredients", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        dishName,
-        studentCount,
-        ingredients: cleaned.map((r) => ({
-          name: r.name,
-          quantityPerServing: Number(r.quantityPerServing),
-          unit: r.unit,
-        })),
-      }),
-    });
-    const json = (await res.json()) as AiHelperResponse & { error?: { message: string } };
-    if (!res.ok) return setError(json.error?.message ?? "Failed to save edits.");
-    setResult(json);
-    setEditableRows(json.ingredients);
-    setMessage("Saved edited per-serving recipe to cache for future reuse.");
-    await loadRecipeCoverage();
+  const handleReview = async (
+    id: string,
+    decision: "APPROVE" | "REJECT",
+    reviewNote?: string
+  ) => {
+    setActionLoadingId(id);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await fetch(`/api/admin/ai-recommendations/${encodeURIComponent(id)}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          decision,
+          reviewNote: reviewNote?.trim() || undefined,
+        }),
+      });
+      const json = (await res.json()) as {
+        recommendation?: AiRecommendationDto;
+        error?: { message: string };
+      };
+      if (!res.ok) {
+        setActionError(json.error?.message ?? "Review action failed.");
+        await Promise.all([loadOverviewAndQueue(statusFilter), handleInspectDetail(id)]);
+        return;
+      }
+
+      setActionSuccess(
+        decision === "APPROVE"
+          ? "Recommendation approved. Review menu preview and click Apply to Menu to publish daily override."
+          : "Recommendation rejected and archived in audit log."
+      );
+      if (json.recommendation && selectedDetail?.id === id) {
+        setSelectedDetail(json.recommendation);
+      }
+      await loadOverviewAndQueue(statusFilter);
+    } catch {
+      setActionError("Network error during recommendation review.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleApply = async (id: string) => {
+    setActionLoadingId(id);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await fetch(`/api/admin/ai-recommendations/${encodeURIComponent(id)}/apply`, {
+        method: "POST",
+      });
+      const json = (await res.json()) as {
+        recommendation?: AiRecommendationDto;
+        error?: { message: string };
+      };
+      if (!res.ok) {
+        setActionError(json.error?.message ?? "Could not apply recommendation to menu.");
+        await Promise.all([loadOverviewAndQueue(statusFilter), handleInspectDetail(id)]);
+        return;
+      }
+
+      setActionSuccess("Approved recommendation applied as daily menu override.");
+      if (json.recommendation) {
+        setSelectedDetail(json.recommendation);
+      }
+      await Promise.all([
+        loadOverviewAndQueue(statusFilter),
+        loadSlotContext(mealDate, mealType),
+      ]);
+    } catch {
+      setActionError("Network error while applying approved recommendation.");
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleApproveRecipe = async (recipeId: string) => {
+    setApprovingRecipeId(recipeId);
+    setContextError(null);
+    try {
+      const res = await fetch(`/api/admin/recipes/${encodeURIComponent(recipeId)}/approve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviewNote: "Verified from AI Ingredient Planning workspace" }),
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
+        setContextError(json.error?.message ?? "Failed to approve recipe.");
+        return;
+      }
+      await loadSlotContext(mealDate, mealType);
+    } catch {
+      setContextError("Network error while approving recipe.");
+    } finally {
+      setApprovingRecipeId(null);
+    }
   };
 
   return (
     <AdminShell>
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>AI Ingredient Helper (Veg Procurement Estimator)</CardTitle>
-            <CardDescription>
-              Gemini estimates per-serving quantities only; server code deterministically scales by
-              student count. Cached by normalised dish name.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {error && <Alert variant="destructive">{error}</Alert>}
-            {message && <Alert variant="success">{message}</Alert>}
+      <MotionConfig reducedMotion="user">
+        <div className="space-y-6">
+          <AiOverviewPanel
+            providerStatus={providerStatus}
+            counts={counts}
+            recentRecommendations={recommendations}
+            providerError={providerError}
+            loading={overviewLoading}
+            onRefresh={() => {
+              void loadOverviewAndQueue(statusFilter);
+              void loadSlotContext(mealDate, mealType);
+            }}
+            onSelectRecommendation={(rec) => void handleInspectDetail(rec.id)}
+          />
 
-            <form onSubmit={handleGenerate} className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <Label>Veg Dish Name</Label>
-                <Input value={dishName} onChange={(e) => setDishName(e.target.value)} required />
-              </div>
-              <div>
-                <Label>Target Student Count</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={5000}
-                  value={studentCount}
-                  onChange={(e) => setStudentCount(Number(e.target.value))}
-                  required
-                />
-              </div>
-              <div className="flex items-end">
-                <Button type="submit" disabled={loading}>
-                  {loading ? "Calculating..." : "Get Scaled Ingredients"}
-                </Button>
-              </div>
-            </form>
+          <MealRecommendationsPanel
+            mealDate={mealDate}
+            mealType={mealType}
+            targetDishToReplace={targetDishToReplace}
+            currentMeal={currentMeal}
+            slotCalculation={slotCalculation}
+            latestGenerated={latestGenerated}
+            generating={generating}
+            loadingContext={contextLoading}
+            error={genError}
+            onMealDateChange={(val) => {
+              setMealDate(val);
+              setTargetDishToReplace("");
+            }}
+            onMealTypeChange={(val) => {
+              setMealType(val);
+              setTargetDishToReplace("");
+            }}
+            onTargetDishChange={setTargetDishToReplace}
+            onGenerate={handleGenerate}
+            onInspectInReview={(rec) => void handleInspectDetail(rec.id)}
+          />
 
-            {result && (
-              <div className="space-y-3 border-t pt-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <strong className="text-sm">{result.dishName}</strong>
-                    <Badge variant="outline">{result.source}</Badge>
-                  </div>
-                  <Badge variant="warning">{result.disclaimer}</Badge>
-                </div>
+          <ApprovalReviewPanel
+            recommendations={recommendations}
+            counts={counts}
+            statusFilter={statusFilter}
+            selectedDetail={selectedDetail}
+            detailLoading={detailLoading}
+            actionLoadingId={actionLoadingId}
+            actionError={actionError}
+            actionSuccess={actionSuccess}
+            onFilterChange={setStatusFilter}
+            onInspect={(id) => void handleInspectDetail(id)}
+            onReview={(id, decision, note) => void handleReview(id, decision, note)}
+            onApply={handleApply}
+            onCloseDetail={() => setSelectedDetail(null)}
+          />
 
-                {result.fallbackRequired && result.message && (
-                  <Alert variant="warning">{result.message}</Alert>
-                )}
+          <IngredientPlanningPanel
+            calculation={slotCalculation}
+            loading={contextLoading}
+            error={contextError}
+            onApproveRecipe={handleApproveRecipe}
+            approvingRecipeId={approvingRecipeId}
+          />
 
-                <div className="space-y-2">
-                  {editableRows.map((row, idx) => (
-                    <div key={idx} className="grid gap-2 sm:grid-cols-4 items-center">
-                      <Input
-                        placeholder="Ingredient"
-                        value={row.name}
-                        onChange={(e) =>
-                          setEditableRows((prev) =>
-                            prev.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r))
-                          )
-                        }
-                      />
-                      <Input
-                        type="number"
-                        step="0.1"
-                        placeholder="Qty / serving"
-                        value={row.quantityPerServing}
-                        onChange={(e) =>
-                          setEditableRows((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, quantityPerServing: Number(e.target.value) } : r
-                            )
-                          )
-                        }
-                      />
-                      <select
-                        className="h-10 rounded-md border border-input bg-background px-2 text-sm"
-                        value={row.unit}
-                        onChange={(e) =>
-                          setEditableRows((prev) =>
-                            prev.map((r, i) =>
-                              i === idx ? { ...r, unit: e.target.value as Unit } : r
-                            )
-                          )
-                        }
-                      >
-                        {["g", "kg", "ml", "l", "pcs", "tsp", "tbsp"].map((u) => (
-                          <option key={u} value={u}>
-                            {u} / serving
-                          </option>
-                        ))}
-                      </select>
-                      <div className="text-xs font-medium text-emerald-700">
-                        Total ({studentCount}): {row.displayTotal ?? "Save to scale"}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      setEditableRows((prev) => [
-                        ...prev,
-                        { name: "", quantityPerServing: 20, unit: "g" },
-                      ])
-                    }
-                  >
-                    + Add Row
-                  </Button>
-                  <Button type="button" size="sm" onClick={handleSaveEdits}>
-                    Save &amp; Cache Edited Quantities
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        {menuDishes.length > 0 && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">
-                14-Day Menu Dish Recipe Coverage (
-                {menuDishes.filter((d) => d.status === "CACHED").length}/{menuDishes.length} Cached)
-              </CardTitle>
-              <CardDescription>
-                Unique dishes extracted from the active menu. Select any dish to estimate or edit
-                per-serving ingredients; uncached items are explicitly flagged as Missing.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {coverageError && <Alert variant="warning">{coverageError}</Alert>}
-              <div className="flex flex-wrap gap-2">
-                {menuDishes.map((dish) => (
-                  <button
-                    key={dish.normalizedDishName}
-                    type="button"
-                    onClick={() => setDishName(dish.displayName)}
-                    title={`Used in: ${dish.usedIn.join(", ")}`}
-                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition ${
-                      dish.status === "CACHED"
-                        ? "border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100"
-                        : "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
-                    }`}
-                  >
-                    <span className="font-medium">{dish.displayName}</span>
-                    <span className="text-[11px] opacity-80">
-                      {dish.status === "CACHED"
-                        ? `${dish.ingredientCount} items`
-                        : "Missing recipe"}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+          <FoodWastePanel />
+        </div>
+      </MotionConfig>
     </AdminShell>
   );
 }

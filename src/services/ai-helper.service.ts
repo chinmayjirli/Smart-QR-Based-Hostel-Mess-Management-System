@@ -1,5 +1,6 @@
 import { MealType, Prisma, Role } from "@prisma/client";
 import { z } from "zod";
+import { getConfiguredGeminiModel } from "@/lib/ai/gemini-provider";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError } from "@/lib/errors";
 import { FINALIZED_14_DAY_CYCLE_ENTRIES, resolveCyclePosition } from "@/lib/menu/finalized-menu";
@@ -80,11 +81,15 @@ export const defaultGeminiClient: GeminiClientLike = {
       `Do not scale for multiple people; quantityPerServing must be for 1 serving only.`,
     ].join(" ");
 
+    const model = getConfiguredGeminiModel();
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey.trim(),
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: {

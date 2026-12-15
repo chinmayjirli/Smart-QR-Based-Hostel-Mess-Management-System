@@ -36,6 +36,7 @@ import { getMealScheduleForDate } from "../src/services/lifecycle.service";
 import { FINALIZED_MENU_ANCHOR_DATE } from "../src/lib/menu/finalized-menu";
 import { syncFinalized14DayMenu } from "../src/services/menu.service";
 import { submitMealRating } from "../src/services/rating.service";
+import { seedSampleRecipes } from "../src/services/recipe.service";
 import { markStudentRefundPaid } from "../src/services/refund.service";
 import { DEMO_STUDENTS, renderInitialsAvatarBuffer } from "./demo-data";
 import { loadLocalEnvForCli } from "./demo-env";
@@ -282,6 +283,7 @@ export async function seedDemoDataset(
       clearWeeklyTemplates: true,
     });
   }
+  await seedSampleRecipes(prisma);
 
   // 4. Seed Photos & Register/Verify all 50 Students via real services
   const skipPhotoImage = await renderInitialsAvatarBuffer("MessMate Demo", 0, "jpeg");

@@ -5,6 +5,25 @@ export const MAX_PASSWORD_FAILURES = 5;
 export const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 export const ADMIN_SCAN_RATE_LIMIT = 120;
 export const ADMIN_SCAN_WINDOW_MS = 60 * 1000;
+export const ADMIN_AI_RATE_LIMIT = 20;
+export const ADMIN_AI_WINDOW_MS = 60 * 1000;
+
+export async function enforceAdminAiRateLimit(
+  adminId: string,
+  now: Date = new Date(),
+  repo: RateLimitRepoLike = rateLimitRepository
+): Promise<void> {
+  const key = `ai:admin:${adminId}`;
+  const record = await repo.upsertWindowCount(key, ADMIN_AI_WINDOW_MS, now);
+  if (record.count > ADMIN_AI_RATE_LIMIT) {
+    const elapsedMs = now.getTime() - record.windowStart.getTime();
+    const retryAfter = Math.max(1, Math.ceil((ADMIN_AI_WINDOW_MS - elapsedMs) / 1000));
+    throw new TooManyRequestsError(
+      "AI request limit reached (max 20 requests per minute). Please wait before generating again.",
+      retryAfter
+    );
+  }
+}
 
 export async function enforceAdminScanRateLimit(
   adminId: string,

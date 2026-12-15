@@ -187,10 +187,10 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   });
 
   // 4. Admin Scanner verifies rotating QR (first scan VALID/window, second scan ALREADY_SERVED)
-  await adminPage.goto("/admin/scanner");
-  // Mint/read fresh rotating token with >=15s left in the 30s step so cold compile cannot cross boundary
+  await adminPage.goto("/admin/scanner", { waitUntil: "networkidle" });
+  // Mint/read fresh rotating token with >=22s left in the 30s step so cold Next.js compile of /api/admin/scan cannot cross boundary
   const remainderMs = 30_000 - (Date.now() % 30_000);
-  if (remainderMs < 15_000) {
+  if (remainderMs < 22_000) {
     await new Promise((r) => setTimeout(r, remainderMs + 250));
   }
   const freshQrRes = await studentPage.evaluate(async () => {
@@ -220,7 +220,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await adminPage.getByPlaceholder(/Paste QR token/i).fill(freshQrRes.rotatingToken!);
   await adminPage.getByRole("button", { name: /Verify Token/i }).click();
   await expect(adminPage.getByText(/VALID|TOO_EARLY|OUTSIDE_WINDOW/).first()).toBeVisible({
-    timeout: 15000,
+    timeout: 25000,
   });
 
   if (

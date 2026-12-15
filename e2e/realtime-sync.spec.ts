@@ -475,14 +475,19 @@ test.describe.serial("MessMate Real-Time Student & Admin Synchronization (TESTS 
 
       await studentBPage.goto("/login", { waitUntil: "networkidle" });
       await studentBPage.getByLabel(/Email/i).fill(studentC.email);
-      await studentBPage.getByLabel(/Password/i).fill(studentC.password);
+      await studentBPage.getByLabel(/^Password/i).fill(studentC.password);
       await studentBPage.getByRole("button", { name: /^Continue$/i }).click();
 
       const otpField = studentBPage.getByLabel(/6-Digit Email OTP/i);
-      if (await otpField.isVisible({ timeout: 5000 }).catch(() => false)) {
+      await Promise.race([
+        otpField.waitFor({ state: "visible", timeout: 15000 }),
+        studentBPage.waitForURL("**/dashboard", { timeout: 15000 }),
+      ]).catch(() => undefined);
+
+      if (await otpField.isVisible()) {
         const loginOtp = await readLatestOtpForEmail(captureFile!, studentC.email);
         await otpField.fill(loginOtp);
-        await studentBPage.getByRole("button", { name: /Verify/i }).click();
+        await studentBPage.getByRole("button", { name: /Verify OTP & Login/i }).click();
       }
       await studentBPage.waitForURL("**/dashboard", { timeout: 30000 });
       await expect(studentBPage.getByText("Realtime Concurrency").first()).toBeVisible({

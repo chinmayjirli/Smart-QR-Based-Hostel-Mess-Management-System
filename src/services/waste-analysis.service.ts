@@ -1,6 +1,7 @@
 import { MealType, Prisma, Role } from "@prisma/client";
 import { z } from "zod";
 import { getConfiguredGeminiModel } from "@/lib/ai/gemini-provider";
+import { callNvidiaJsonCompletion, isNvidiaProviderConfigured } from "@/lib/ai/nvidia-provider";
 import { extractJsonFromModelText, isValidConfiguredSecret } from "@/lib/ai/provider";
 import { prisma } from "@/lib/db/prisma";
 import {
@@ -747,15 +748,6 @@ export async function explainWasteAnalyticsWithAi(
   }
 
   const env = deps?.env ?? process.env;
-  const apiKey = env.GEMINI_API_KEY;
-  if (!isValidConfiguredSecret(apiKey)) {
-    throw new ServiceUnavailableError(
-      "GEMINI_API_KEY is missing or still set to a placeholder.",
-      "PROVIDER_NOT_CONFIGURED"
-    );
-  }
-
-  const model = getConfiguredGeminiModel(env);
   const prompt = [
     "You are an analytical assistant summarizing verified hostel mess food-waste metrics.",
     "STRICT RULES:",
@@ -772,63 +764,112 @@ export async function explainWasteAnalyticsWithAi(
     })}`,
   ].join("\n");
 
-  let res: Response;
-  try {
-    res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey.trim(),
-        },
-        signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.2,
-            maxOutputTokens: 768,
+  const runGeminiExplain = async (): Promise<{
+    provider: "GEMINI";
+    model: string;
+    explanation: z.infer<typeof aiWasteExplanationSchema>;
+  }> => {
+    const apiKey = env.GEMINI_API_KEY;
+    if (!isValidConfiguredSecret(apiKey)) {
+      throw new ServiceUnavailableError(
+        "GEMINI_API_KEY is missing or still set to a placeholder.",
+        "PROVIDER_NOT_CONFIGURED"
+      );
+    }
+
+    const model = getConfiguredGeminiModel(env);
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": apiKey.trim(),
           },
-        }),
-      }
-    );
-  } catch {
-    throw new ServiceUnavailableError(
-      "Gemini food-waste explanation request failed or timed out.",
-      "PROVIDER_UNAVAILABLE"
-    );
-  }
+          signal: AbortSignal.timeout(12_000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: "application/json",
+              temperature: 0.2,
+              maxOutputTokens: 768,
+            },
+          }),
+        }
+      );
+    } catch {
+      throw new ServiceUnavailableError(
+        "Gemini food-waste explanation request failed or timed out.",
+        "PROVIDER_UNAVAILABLE"
+      );
+    }
 
-  if (!res.ok) {
-    throw new ServiceUnavailableError(
-      `Gemini returned HTTP ${res.status} while explaining waste metrics.`,
-      "PROVIDER_UNAVAILABLE"
-    );
-  }
+    if (!res.ok) {
+      throw new ServiceUnavailableError(
+        `Gemini returned HTTP ${res.status} while explaining waste metrics.`,
+        "PROVIDER_UNAVAILABLE"
+      );
+    }
 
-  const payload = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    const payload = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!rawText) {
+      throw new ServiceUnavailableError("Gemini returned empty response.", "PROVIDER_INVALID_RESPONSE");
+    }
+
+    let parsedJson: unknown;
+    try {
+      parsedJson = extractJsonFromModelText(rawText);
+    } catch {
+      throw new BadRequestError("Gemini returned malformed JSON.", "PROVIDER_INVALID_RESPONSE");
+    }
+
+    return {
+      provider: "GEMINI",
+      model,
+      explanation: aiWasteExplanationSchema.parse(parsedJson),
+    };
   };
-  const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) {
-    throw new ServiceUnavailableError("Gemini returned empty response.", "PROVIDER_INVALID_RESPONSE");
-  }
 
-  let parsedJson: unknown;
   try {
-    parsedJson = extractJsonFromModelText(rawText);
-  } catch {
-    throw new BadRequestError("Gemini returned malformed JSON.", "PROVIDER_INVALID_RESPONSE");
-  }
+    const primary = await runGeminiExplain();
+    return {
+      explanationAvailable: true,
+      label: "AI Explanation Only — Verified Metrics Remain Deterministic",
+      provider: primary.provider,
+      model: primary.model,
+      explanation: primary.explanation,
+      analytics,
+    };
+  } catch (primaryErr) {
+    if (!isNvidiaProviderConfigured(env)) {
+      throw primaryErr;
+    }
 
-  const validated = aiWasteExplanationSchema.parse(parsedJson);
-  return {
-    explanationAvailable: true,
-    label: "AI Explanation Only — Verified Metrics Remain Deterministic",
-    provider: "GEMINI" as const,
-    model,
-    explanation: validated,
-    analytics,
-  };
+    try {
+      const fallback = await callNvidiaJsonCompletion(prompt, {
+        maxTokens: 768,
+        temperature: 0.2,
+        env,
+      });
+      const parsedFallback = extractJsonFromModelText(fallback.rawText);
+      return {
+        explanationAvailable: true,
+        label: "AI Explanation Only — Verified Metrics Remain Deterministic",
+        provider: "NVIDIA" as const,
+        model: fallback.model,
+        explanation: aiWasteExplanationSchema.parse(parsedFallback),
+        analytics,
+      };
+    } catch {
+      throw new ServiceUnavailableError(
+        "Both Gemini primary and NVIDIA emergency AI providers failed while explaining waste metrics.",
+        "ALL_AI_PROVIDERS_UNAVAILABLE"
+      );
+    }
+  }
 }

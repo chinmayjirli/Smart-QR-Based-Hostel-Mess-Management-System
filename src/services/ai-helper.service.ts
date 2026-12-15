@@ -1,6 +1,8 @@
 import { MealType, Prisma, Role } from "@prisma/client";
 import { z } from "zod";
 import { getConfiguredGeminiModel } from "@/lib/ai/gemini-provider";
+import { callNvidiaJsonCompletion, isNvidiaProviderConfigured } from "@/lib/ai/nvidia-provider";
+import { extractJsonFromModelText } from "@/lib/ai/provider";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError } from "@/lib/errors";
 import { FINALIZED_14_DAY_CYCLE_ENTRIES, resolveCyclePosition } from "@/lib/menu/finalized-menu";
@@ -70,52 +72,61 @@ export interface GeminiClientLike {
 
 export const defaultGeminiClient: GeminiClientLike = {
   async fetchPerServingIngredients(displayDishName: string): Promise<PerServingIngredient[]> {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey || apiKey.startsWith("replace-with-")) {
-      throw new Error("GEMINI_API_KEY_MISSING");
-    }
-
     const prompt = [
       `Return realistic vegetarian institutional mess ingredients for ONE single serving of "${displayDishName}".`,
       `Respond ONLY with JSON matching: {"ingredients":[{"name":"string","quantityPerServing":number,"unit":"g|kg|ml|l|pcs|tsp|tbsp"}]}.`,
       `Do not scale for multiple people; quantityPerServing must be for 1 serving only.`,
     ].join(" ");
 
-    const model = getConfiguredGeminiModel();
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey.trim(),
-        },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            temperature: 0.2,
-            maxOutputTokens: 1024,
-          },
-        }),
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (apiKey && !apiKey.startsWith("replace-with-")) {
+      try {
+        const model = getConfiguredGeminiModel();
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": apiKey.trim(),
+            },
+            signal: AbortSignal.timeout(12_000),
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                responseMimeType: "application/json",
+                temperature: 0.2,
+                maxOutputTokens: 1024,
+              },
+            }),
+          }
+        );
+
+        if (res.ok) {
+          const payload = (await res.json()) as {
+            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+          };
+          const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (rawText) {
+            const parsedJson = extractJsonFromModelText(rawText);
+            return geminiResponseSchema.parse(parsedJson).ingredients;
+          }
+        }
+      } catch {
+        // Fall through to emergency NVIDIA NIM provider if configured
       }
-    );
-
-    if (!res.ok) {
-      throw new Error(`GEMINI_HTTP_${res.status}`);
     }
 
-    const payload = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      throw new Error("GEMINI_EMPTY_RESPONSE");
+    if (isNvidiaProviderConfigured(process.env)) {
+      const fallback = await callNvidiaJsonCompletion(prompt, {
+        maxTokens: 1024,
+        temperature: 0.2,
+      });
+      const parsedJson = extractJsonFromModelText(fallback.rawText);
+      return geminiResponseSchema.parse(parsedJson).ingredients;
     }
 
-    const parsedJson = JSON.parse(rawText) as unknown;
-    const validated = geminiResponseSchema.parse(parsedJson);
-    return validated.ingredients;
+    throw new Error("GEMINI_AND_NVIDIA_UNAVAILABLE");
   },
 };
 

@@ -510,4 +510,77 @@ describe("waste-analysis.service (Phase 6 recording & deterministic analytics)",
     expect(allZero.analytics.historicalComparison.currentWastePercentage).toBe(0);
     expect(allZero.analytics.historicalComparison.changePercentagePoints).toBe(0);
   });
+
+  it("falls back automatically to NVIDIA emergency provider when Gemini fails during waste explanation", async () => {
+    for (const [date, leftover] of [
+      ["2026-12-01", 2],
+      ["2026-12-02", 3],
+      ["2026-12-03", 1],
+    ] as const) {
+      await recordMealWasteLog({
+        actorId: "admin-1",
+        actorRole: Role.ADMIN,
+        ipAddress: "127.0.0.1",
+        mealDate: date,
+        mealType: MealType.LUNCH,
+        preparedServings: 100,
+        servedServings: 95,
+        leftoverFoodKg: leftover,
+        comparablePreparedKg: 40,
+      });
+    }
+
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("Gemini quota exceeded", { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    summary: "Leftover weight across 3 comparable lunch logs totaled 6 kg.",
+                    observations: ["Lunch leftovers averaged 2 kg per recorded slot."],
+                    suggestions: ["Review batch sizing for days exceeding 2.5 kg leftover."],
+                    caveats: "AI summary of deterministic metrics across 3 logged slots.",
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200 }
+        )
+      );
+
+    try {
+      const explained = await explainWasteAnalyticsWithAi(
+        {
+          adminUserId: "admin-1",
+          actorRole: Role.ADMIN,
+          startDate: "2026-12-01",
+          endDate: "2026-12-05",
+        },
+        {
+          skipRateLimit: true,
+          env: {
+            NODE_ENV: "test",
+            GEMINI_API_KEY: "AIza-test-gemini-key-123456",
+            GEMINI_MODEL: "gemini-3-flash-preview",
+            NVIDIA_ENABLED: "true",
+            NVIDIA_API_KEY: "nvapi-test-nvidia-key-123456",
+            NVIDIA_MODEL: "qwen/qwen4-35b-a3b",
+          },
+        }
+      );
+
+      expect(explained.explanationAvailable).toBe(true);
+      expect(explained.provider).toBe("NVIDIA");
+      expect(explained.model).toBe("qwen/qwen4-35b-a3b");
+      expect(explained.explanation?.summary).toContain("6 kg");
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
 });

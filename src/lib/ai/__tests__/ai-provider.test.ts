@@ -222,4 +222,32 @@ describe("AI provider abstraction (Gemini primary + optional NVIDIA NIM)", () =>
       parseAndValidateAiRecommendation(JSON.stringify({ suggestedDish: "Idli" }), "GEMINI")
     ).toThrow(/required structured recommendation schema/i);
   });
+
+  it("defaults primary Gemini model ID to gemini-3.8-flash and disables NVIDIA thinking tokens", async () => {
+    expect(geminiProvider.getModelName({ NODE_ENV: "test" })).toBe("gemini-3.8-flash");
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: VALID_AI_JSON } }],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await nvidiaProvider.recommendMeal(SAMPLE_CONTEXT, {
+      env: {
+        NODE_ENV: "test",
+        NVIDIA_ENABLED: "true",
+        NVIDIA_API_KEY: "nvapi-valid-test-key-12345",
+        NVIDIA_MODEL: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      },
+    });
+    expect(res.provider).toBe("NVIDIA");
+    expect(res.model).toBe("nvidia/nemotron-3.5-lightning-30b-a3b");
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body ?? "{}")) as {
+      chat_template_kwargs?: { enable_thinking?: boolean };
+    };
+    expect(sentBody.chat_template_kwargs?.enable_thinking).toBe(false);
+  });
 });

@@ -71,11 +71,16 @@ export const aiStructuredRecommendationSchema = z
   .object({
     suggestedDish: z.string().trim().min(2).max(100),
     alternativeDishes: z.array(z.string().trim().min(2).max(100)).min(1).max(5),
-    repetitiveDishes: z.array(z.string().trim().min(1).max(100)).max(10).default([]),
-    varietySuggestions: z.array(z.string().trim().min(5).max(240)).min(1).max(6),
-    reasoning: z.string().trim().min(10).max(1000),
-    dataConsidered: z.array(z.string().trim().min(2).max(160)).min(1).max(12),
-    missingDataNotes: z.string().trim().max(500).nullable().optional(),
+    repetitiveDishes: z
+      .array(z.string().trim().min(1).max(100))
+      .max(10)
+      .nullable()
+      .optional()
+      .transform((v) => v ?? []),
+    varietySuggestions: z.array(z.string().trim().min(5).max(400)).min(1).max(6),
+    reasoning: z.string().trim().min(10).max(1500),
+    dataConsidered: z.array(z.string().trim().min(2).max(200)).min(1).max(20),
+    missingDataNotes: z.string().trim().max(800).nullable().optional(),
     insufficientContext: z.boolean(),
   })
   .strict();
@@ -110,9 +115,18 @@ export function isValidConfiguredSecret(val: string | undefined): val is string 
 
 export function extractJsonFromModelText(rawText: string): unknown {
   const trimmed = rawText.trim();
-  const fencedMatch = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  const jsonCandidate = fencedMatch?.[1] ? fencedMatch[1].trim() : trimmed;
-  return JSON.parse(jsonCandidate) as unknown;
+  const fencedMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = fencedMatch?.[1] ? fencedMatch[1].trim() : trimmed;
+  try {
+    return JSON.parse(candidate) as unknown;
+  } catch {
+    const firstBrace = candidate.indexOf("{");
+    const lastBrace = candidate.lastIndexOf("}");
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      return JSON.parse(candidate.slice(firstBrace, lastBrace + 1)) as unknown;
+    }
+    throw new SyntaxError("No valid JSON object found in model output.");
+  }
 }
 
 /**

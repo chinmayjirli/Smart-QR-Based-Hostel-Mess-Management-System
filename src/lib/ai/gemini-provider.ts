@@ -8,7 +8,7 @@ import {
   parseAndValidateAiRecommendation,
 } from "@/lib/ai/provider";
 
-export const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 const SAFE_MODEL_NAME_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 export function getConfiguredGeminiModel(env: NodeJS.ProcessEnv = process.env): string {
@@ -68,7 +68,7 @@ export const geminiProvider: AiProvider = {
             generationConfig: {
               responseMimeType: "application/json",
               temperature: 0.25,
-              maxOutputTokens: 1024,
+              maxOutputTokens: 4096,
             },
           }),
         }

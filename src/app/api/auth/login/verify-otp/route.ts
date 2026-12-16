@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveUserHomeRoute } from "@/lib/auth/route-guard";
 import { setSessionCookie, setTrustedDeviceCookie } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/errors";
 import { extractClientIp } from "@/lib/security/rate-limit";
@@ -29,6 +30,10 @@ export async function POST(req: NextRequest) {
       authenticated: true,
       role: result.role,
       approvalStatus: result.approvalStatus,
+      redirectTo: resolveUserHomeRoute({
+        role: result.role,
+        approvalStatus: result.approvalStatus,
+      }),
     });
   } catch (err) {
     return handleApiError(err);

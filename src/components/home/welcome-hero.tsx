@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 
 const HEADLINES = [
@@ -20,10 +19,8 @@ const QUOTES = [
 
 export function WelcomeHero({
   signedInHomeRoute = null,
-  demoMode = false,
 }: {
   signedInHomeRoute?: string | null;
-  demoMode?: boolean;
 }) {
   const router = useRouter();
   const [hIdx, setHIdx] = useState(1);
@@ -226,9 +223,6 @@ export function WelcomeHero({
 
       {/* Top Accent Bar */}
       <div className="relative z-10 h-1 w-full bg-light-primary-container" aria-hidden="true" />
-      <div className="relative z-20">
-        <DemoModeBanner active={demoMode} />
-      </div>
 
       {/* Top Navigation Bar */}
       <header className="relative z-10 w-full bg-light-surface/90 border-b border-light-outline-variant">

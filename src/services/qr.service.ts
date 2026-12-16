@@ -24,6 +24,8 @@ import { type Clock, resolveNow } from "@/lib/time/clock";
 import {
   addIstDays,
   formatIstDateTime,
+  formatIstMinutes,
+  getMealCutoffUtc,
   getMealWindowUtc,
   istDateTimeToUtcDate,
   toIstDateString,
@@ -32,7 +34,6 @@ import { auditLogRepository } from "@/repositories/audit-log.repository";
 import { dispatchCommittedRealtimeEvents, recordRealtimeEventsInTx } from "@/services/realtime.service";
 import {
   type PlanLifecycleState,
-  canBypassCutoffForDemo,
   computePlanLifecycleState,
   getMealScheduleForDate,
   selectEffectiveSubscription,
@@ -106,6 +107,7 @@ function getEffectiveScheduleFromSetting(
     lunchEndMin: number;
     dinnerStartMin: number;
     dinnerEndMin: number;
+    cutoffMinutesBefore?: number | null;
     gateName?: string | null;
   } | null,
   mealDate: string,
@@ -118,6 +120,7 @@ function getEffectiveScheduleFromSetting(
     lunchEndMin: 900,
     dinnerStartMin: 1200,
     dinnerEndMin: 1290,
+    cutoffMinutesBefore: 240,
     gateName: "Dining Gate A",
   };
   let startMin = s.breakfastStartMin;
@@ -130,9 +133,11 @@ function getEffectiveScheduleFromSetting(
     endMin = s.dinnerEndMin;
   }
   const window = getMealWindowUtc(mealDate, startMin, endMin);
+  const cutoffUtc = getMealCutoffUtc(mealDate, startMin, s.cutoffMinutesBefore ?? 240);
   return {
     windowStartUtc: window.start,
     windowEndUtc: window.end,
+    cutoffUtc,
     gateName: s.gateName || "Dining Gate A",
   };
 }
@@ -166,6 +171,196 @@ export async function markPastPassesNoShowOnRead(studentId?: string, now: Date =
       }
     }
   }
+}
+
+export type MealQrAvailabilityStatus =
+  | "BEFORE_CUTOFF"
+  | "READY"
+  | "SERVED"
+  | "CANCELLED"
+  | "MEAL_CLOSED"
+  | "WINDOW_ENDED"
+  | "INELIGIBLE";
+
+export interface MealQrAvailabilityItem {
+  mealDate: string;
+  mealType: MealType;
+  label: string;
+  timingIst: string;
+  cutoffUtc: string;
+  cutoffIstLabel: string;
+  windowStartUtc: string;
+  windowEndUtc: string;
+  availabilityStatus: MealQrAvailabilityStatus;
+  passStatus: QrPassStatus | null;
+  servedAt: string | null;
+  statusMessage: string;
+  canOpenQr: boolean;
+}
+
+export interface StudentDailyQrAvailabilityResult {
+  mealDate: string;
+  serverTimeMs: number;
+  todayIst: string;
+  eligible: boolean;
+  ineligibleReason: string | null;
+  recommendedMealType: MealType | null;
+  meals: MealQrAvailabilityItem[];
+}
+
+const ORDERED_MEALS: MealType[] = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER];
+
+function formatMealTitle(mealType: MealType): string {
+  return mealType.charAt(0) + mealType.slice(1).toLowerCase();
+}
+
+export async function getStudentDailyQrAvailability(input: {
+  userId: string;
+  mealDate?: string;
+  now?: Date;
+  clock?: Clock;
+}): Promise<StudentDailyQrAvailabilityResult> {
+  const now = resolveNow(input.clock, input.now);
+  const todayIst = toIstDateString(now);
+  const mealDate = input.mealDate ?? todayIst;
+
+  const profile = await prisma.studentProfile.findUnique({
+    where: { userId: input.userId },
+    include: {
+      subscriptions: {
+        where: { status: SubscriptionStatus.ACTIVE },
+      },
+    },
+  });
+
+  if (!profile) {
+    throw new NotFoundError("Student profile not found.");
+  }
+
+  await markPastPassesNoShowOnRead(profile.id, now);
+
+  let eligible = true;
+  let ineligibleReason: string | null = null;
+  if (profile.approvalStatus === ApprovalStatus.SUSPENDED) {
+    eligible = false;
+    ineligibleReason = "Account is suspended. QR pass unavailable.";
+  } else if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
+    eligible = false;
+    ineligibleReason = "Only approved students can receive QR passes.";
+  } else {
+    const sub = selectEffectiveSubscription(profile.subscriptions, mealDate);
+    const lifecycle = computePlanLifecycleState(sub, mealDate);
+    if (!lifecycle.canViewAndEat) {
+      eligible = false;
+      ineligibleReason = "Your mess plan has expired for this date.";
+    }
+  }
+
+  const [menuItems, cancellations, existingPasses, schedules] = await Promise.all([
+    prisma.menuItem.findMany({ where: { mealDate } }),
+    prisma.cancellation.findMany({ where: { studentId: profile.id, mealDate } }),
+    prisma.qrPass.findMany({ where: { studentId: profile.id, mealDate } }),
+    Promise.all(ORDERED_MEALS.map((m) => getMealScheduleForDate(mealDate, m))),
+  ]);
+
+  const menuMap = new Map(menuItems.map((m) => [m.mealType, m]));
+  const cancelMap = new Map(cancellations.map((c) => [c.mealType, c]));
+  const passMap = new Map(existingPasses.map((p) => [p.mealType, p]));
+
+  const meals: MealQrAvailabilityItem[] = ORDERED_MEALS.map((mealType, idx) => {
+    const schedule = schedules[idx]!;
+    const menuItem = menuMap.get(mealType);
+    const cancellation = cancelMap.get(mealType);
+    const existingPass = passMap.get(mealType);
+    const label = formatMealTitle(mealType);
+    const timingIst = `${formatIstMinutes(schedule.startMinutes)} – ${formatIstMinutes(schedule.endMinutes)} IST`;
+    const cutoffIstLabel = formatIstDateTime(schedule.cutoffUtc);
+    const cutoffPassed = now.getTime() >= schedule.cutoffUtc.getTime();
+    const windowEnded = now.getTime() > schedule.windowEndUtc.getTime();
+
+    let availabilityStatus: MealQrAvailabilityStatus;
+    let statusMessage: string;
+    let canOpenQr = false;
+
+    if (!eligible) {
+      availabilityStatus = "INELIGIBLE";
+      statusMessage = ineligibleReason ?? "Student account is not eligible for QR pass.";
+    } else if (menuItem?.isMealClosed) {
+      availabilityStatus = "MEAL_CLOSED";
+      statusMessage = "This meal has been closed by the admin.";
+    } else if (cancellation?.status === CancellationStatus.CANCELLED) {
+      availabilityStatus = "CANCELLED";
+      statusMessage = "Meal cancelled — no QR pass issued.";
+    } else if (existingPass?.status === QrPassStatus.SERVED) {
+      availabilityStatus = "SERVED";
+      statusMessage = existingPass.servedAt
+        ? `Served at ${formatIstDateTime(existingPass.servedAt)}.`
+        : "Meal already served.";
+      canOpenQr = true;
+    } else if (!cutoffPassed) {
+      availabilityStatus = "BEFORE_CUTOFF";
+      statusMessage = "Your QR pass will be available after the booking cutoff.";
+    } else if (windowEnded) {
+      availabilityStatus = "WINDOW_ENDED";
+      statusMessage = "This meal serving window has already ended.";
+    } else if (existingPass?.status === QrPassStatus.REVOKED) {
+      availabilityStatus = "INELIGIBLE";
+      statusMessage = "This QR pass was revoked.";
+    } else {
+      availabilityStatus = "READY";
+      statusMessage = `Your ${label} QR Pass is Ready.`;
+      canOpenQr = true;
+    }
+
+    return {
+      mealDate,
+      mealType,
+      label,
+      timingIst,
+      cutoffUtc: schedule.cutoffUtc.toISOString(),
+      cutoffIstLabel,
+      windowStartUtc: schedule.windowStartUtc.toISOString(),
+      windowEndUtc: schedule.windowEndUtc.toISOString(),
+      availabilityStatus,
+      passStatus: existingPass?.status ?? null,
+      servedAt: existingPass?.servedAt ? existingPass.servedAt.toISOString() : null,
+      statusMessage,
+      canOpenQr,
+    };
+  });
+
+  const activeWindowReady = meals.find((m) => {
+    if (m.availabilityStatus !== "READY") return false;
+    const startMs = new Date(m.windowStartUtc).getTime();
+    const endMs = new Date(m.windowEndUtc).getTime();
+    return now.getTime() >= startMs && now.getTime() <= endMs;
+  });
+  const firstReady = meals.find((m) => m.availabilityStatus === "READY");
+  const activeServed = meals.find((m) => {
+    if (m.availabilityStatus !== "SERVED") return false;
+    const startMs = new Date(m.windowStartUtc).getTime();
+    const endMs = new Date(m.windowEndUtc).getTime();
+    return now.getTime() >= startMs && now.getTime() <= endMs;
+  });
+  const nextBeforeCutoff = meals.find((m) => m.availabilityStatus === "BEFORE_CUTOFF");
+
+  const recommendedMealType =
+    activeWindowReady?.mealType ??
+    firstReady?.mealType ??
+    activeServed?.mealType ??
+    nextBeforeCutoff?.mealType ??
+    meals[meals.length - 1]?.mealType ??
+    null;
+
+  return {
+    mealDate,
+    serverTimeMs: now.getTime(),
+    todayIst,
+    eligible,
+    ineligibleReason,
+    recommendedMealType,
+    meals,
+  };
 }
 
 export async function issueOrGetStudentQrPass(input: {
@@ -224,9 +419,9 @@ export async function issueOrGetStudentQrPass(input: {
     throw new BadRequestError("Meal is cancelled; no QR pass is issued for cancelled meals.");
   }
 
-  if (!canBypassCutoffForDemo() && now.getTime() < schedule.cutoffUtc.getTime()) {
+  if (now.getTime() < schedule.cutoffUtc.getTime()) {
     throw new BadRequestError(
-      `QR pass will be generated after the meal cut-off (${formatIstDateTime(schedule.cutoffUtc)}).`,
+      `QR Not Available Yet: ${formatMealTitle(input.mealType)} QR pass will be available after the booking cut-off (${formatIstDateTime(schedule.cutoffUtc)}).`,
       "BEFORE_CUTOFF"
     );
   }
@@ -277,6 +472,10 @@ export async function issueOrGetStudentQrPass(input: {
 
   if (!pass) {
     throw new Error("Failed to issue or retrieve QR pass.");
+  }
+
+  if (pass.status === QrPassStatus.REVOKED) {
+    throw new ForbiddenError("This QR pass has been revoked.");
   }
 
   const rotating = await generateRotatingQrToken(pass.code, pass.secret, now.getTime());
@@ -706,6 +905,52 @@ export async function scanQrPass(input: {
           mealDate: pass.mealDate,
           mealType: pass.mealType,
           servedAtIst,
+        },
+        events: outboxEvents,
+      };
+    }
+
+    if (pass.status === QrPassStatus.NO_SHOW) {
+      await logEvent({
+        verdictCode: "OUTSIDE_WINDOW",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "OUTSIDE_WINDOW",
+          gateName,
+          planState: lifecycle.state,
+          message: "Meal serving window ended (pass expired as no-show).",
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+        },
+        events: outboxEvents,
+      };
+    }
+
+    if (now.getTime() < schedule.cutoffUtc.getTime()) {
+      await logEvent({
+        verdictCode: "TOO_EARLY",
+        passId: pass.id,
+        studentId: pass.studentId,
+        mealDate: pass.mealDate,
+        mealType: pass.mealType,
+        gateName,
+      });
+      return {
+        result: {
+          verdict: "TOO_EARLY",
+          gateName,
+          planState: lifecycle.state,
+          message: `Too early. ${pass.mealType} QR is not valid before booking cut-off (${formatIstDateTime(schedule.cutoffUtc)}).`,
+          studentBase,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
         },
         events: outboxEvents,
       };

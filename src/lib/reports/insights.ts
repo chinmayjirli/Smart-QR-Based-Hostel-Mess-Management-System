@@ -66,3 +66,38 @@ export function buildReportInsights(input: {
 
   return insights;
 }
+
+/**
+ * Selects the most informative rows for the bar chart so older zero-activity days
+ * never push recent meal activity off a 31-bar window.
+ */
+export function selectReportChartRows(
+  rows: ReportRowMetric[],
+  view: "student" | "meal" | "day",
+  maxBars = 31
+): ReportRowMetric[] {
+  if (rows.length <= maxBars || maxBars <= 0) {
+    return rows;
+  }
+
+  if (view === "day") {
+    const activeRows = rows.filter(
+      (r) => r.served > 0 || r.cancelled > 0 || r.noShow > 0 || r.guests > 0
+    );
+    return (activeRows.length > 0 ? activeRows : rows).slice(-maxBars);
+  }
+
+  if (view === "student") {
+    return [...rows]
+      .sort((a, b) => {
+        const aActivity = a.served + a.cancelled + a.noShow + a.guests;
+        const bActivity = b.served + b.cancelled + b.noShow + b.guests;
+        if (bActivity !== aActivity) return bActivity - aActivity;
+        if (b.booked !== a.booked) return b.booked - a.booked;
+        return a.label.localeCompare(b.label);
+      })
+      .slice(0, maxBars);
+  }
+
+  return rows.slice(0, maxBars);
+}

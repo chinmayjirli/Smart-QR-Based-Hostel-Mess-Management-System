@@ -14,15 +14,12 @@ describe("DEMO_MODE UI gating components", () => {
     process.env = originalEnv;
   });
 
-  it("renders DemoModeBanner when active in non-production", () => {
+  it("never renders DemoModeBanner when active=true or active=false or NODE_ENV=production", () => {
     (process.env as Record<string, string | undefined>).NODE_ENV = "test";
-    render(<DemoModeBanner active={true} />);
-    expect(screen.getByTestId("demo-mode-banner")).toBeTruthy();
-  });
+    const { rerender } = render(<DemoModeBanner active={true} />);
+    expect(screen.queryByTestId("demo-mode-banner")).toBeNull();
 
-  it("never renders DemoModeBanner when active=false or NODE_ENV=production", () => {
-    (process.env as Record<string, string | undefined>).NODE_ENV = "test";
-    const { rerender } = render(<DemoModeBanner active={false} />);
+    rerender(<DemoModeBanner active={false} />);
     expect(screen.queryByTestId("demo-mode-banner")).toBeNull();
 
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";

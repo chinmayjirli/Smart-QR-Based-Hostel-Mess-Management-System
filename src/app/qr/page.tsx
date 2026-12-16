@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType } from "@prisma/client";
 import { AnimatePresence, motion } from "motion/react";
 import QRCode from "qrcode";
@@ -8,24 +8,15 @@ import { StudentShell } from "@/components/layout/student-shell";
 import { MM_EASE, MM_SPRING } from "@/components/motion/student-motion";
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
+import {
+  QR_STATUS_META,
+  type IssuedQrPassPayload,
+  type StudentDailyQrAvailabilityPayload,
+  formatCutoffCountdown,
+} from "@/lib/qr/availability";
 import { generateRotatingQrToken } from "@/lib/qr/totp";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { formatIstDateTime, getDefaultQrMealTarget } from "@/lib/time/ist";
-
-interface PassPayload {
-  pass: {
-    id: string;
-    code: string;
-    secret: string;
-    status: string;
-    mealDate: string;
-    mealType: MealType;
-    servedAt: string | null;
-  };
-  rotatingToken: string;
-  secondsRemaining: number;
-  serverTimeMs: number;
-}
 
 interface StudentBrief {
   name: string;
@@ -34,25 +25,44 @@ interface StudentBrief {
   refundBalancePaise: number;
 }
 
-const MEAL_TIMINGS_TEXT: Record<MealType, string> = {
-  BREAKFAST: "7:30 – 10:30 AM IST",
-  LUNCH: "12:30 – 3:00 PM IST",
-  DINNER: "8:00 – 9:30 PM IST",
-};
-
 export default function StudentQrPage() {
   const [initialTarget] = useState(() => getDefaultQrMealTarget());
   const [mealDate, setMealDate] = useState(initialTarget.mealDate);
   const [mealType, setMealType] = useState<MealType>(initialTarget.mealType as MealType);
-  const [passData, setPassData] = useState<PassPayload | null>(null);
+  const [queryReady, setQueryReady] = useState(false);
+  const [availability, setAvailability] = useState<StudentDailyQrAvailabilityPayload | null>(null);
+  const [passData, setPassData] = useState<IssuedQrPassPayload | null>(null);
   const [profile, setProfile] = useState<StudentBrief | null>(null);
-  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [qrImageUrl, setQrImageUrl] = useState<string | null>(null);
   const [liveToken, setLiveToken] = useState<string>("");
   const [secondsLeft, setSecondsLeft] = useState<number>(30);
+  const [serverNowMs, setServerNowMs] = useState<number>(0);
   const [liveClock, setLiveClock] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const anchorRef = useRef<{ serverMs: number; perfMs: number } | null>(null);
+  const userSelectedMealRef = useRef(false);
+  const autoUnlockedRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const qDate = params.get("date");
+    const qMeal = params.get("meal");
+    if (qDate && /^\d{4}-\d{2}-\d{2}$/.test(qDate)) {
+      setMealDate(qDate);
+    }
+    if (qMeal === MealType.BREAKFAST || qMeal === MealType.LUNCH || qMeal === MealType.DINNER) {
+      userSelectedMealRef.current = true;
+      setMealType(qMeal);
+    }
+    setQueryReady(true);
+  }, []);
+
+  const getMonotonicServerNowMs = useCallback(() => {
+    if (!anchorRef.current) return Date.now();
+    return anchorRef.current.serverMs + Math.max(0, performance.now() - anchorRef.current.perfMs);
+  }, []);
 
   useEffect(() => {
     fetch("/api/student/profile")
@@ -69,28 +79,62 @@ export default function StudentQrPage() {
       .catch(() => undefined);
   }, []);
 
-  const fetchPass = useCallback(async () => {
+  const fetchAvailabilityAndPass = useCallback(async () => {
     setLoading(true);
     setError(null);
     setPassData(null);
     setLiveToken("");
     setQrImageUrl(null);
+
     try {
+      const availRes = await fetch(`/api/student/qr?date=${encodeURIComponent(mealDate)}`, {
+        cache: "no-store",
+      });
+      if (availRes.status === 401 || availRes.status === 403) {
+        clearAllAccountOfflineData();
+      }
+      const availJson = (await availRes.json()) as StudentDailyQrAvailabilityPayload & {
+        error?: { message: string };
+      };
+      if (!availRes.ok) {
+        setError(availJson.error?.message ?? "QR pass unavailable.");
+        return;
+      }
+
+      anchorRef.current = { serverMs: availJson.serverTimeMs, perfMs: performance.now() };
+      setServerNowMs(availJson.serverTimeMs);
+      setAvailability(availJson);
+
+      const resolvedMealType =
+        !userSelectedMealRef.current && availJson.recommendedMealType
+          ? availJson.recommendedMealType
+          : mealType;
+
+      if (resolvedMealType !== mealType) {
+        setMealType(resolvedMealType);
+      }
+
+      const item = availJson.meals.find((m) => m.mealType === resolvedMealType);
+      if (!item || (item.availabilityStatus !== "READY" && item.availabilityStatus !== "SERVED")) {
+        return;
+      }
+
       const res = await fetch("/api/student/qr", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mealDate, mealType }),
+        body: JSON.stringify({ mealDate, mealType: resolvedMealType }),
       });
       if (res.status === 401 || res.status === 403) {
         clearAllAccountOfflineData();
       }
-      const json = (await res.json()) as PassPayload & { error?: { message: string } };
+      const json = (await res.json()) as IssuedQrPassPayload & { error?: { message: string } };
       if (!res.ok) {
         setError(json.error?.message ?? "QR pass unavailable.");
         return;
       }
       setPassData(json);
-      setServerOffsetMs(json.serverTimeMs - Date.now());
+      anchorRef.current = { serverMs: json.serverTimeMs, perfMs: performance.now() };
+      setServerNowMs(json.serverTimeMs);
     } catch {
       setError(
         "Offline: rotating QR passes cannot be issued or validated without an internet connection."
@@ -101,33 +145,49 @@ export default function StudentQrPage() {
   }, [mealDate, mealType]);
 
   useEffect(() => {
-    void fetchPass();
-  }, [fetchPass]);
+    if (!queryReady) return;
+    void fetchAvailabilityAndPass();
+  }, [fetchAvailabilityAndPass, queryReady]);
+
+  const activeItem = availability?.meals.find((m) => m.mealType === mealType) ?? null;
 
   useEffect(() => {
-    if (!passData) return;
+    if (!availability && !passData) return;
     let active = true;
 
     const tick = async () => {
-      const correctedNowMs = Date.now() + serverOffsetMs;
+      const correctedNowMs = getMonotonicServerNowMs();
+      if (!active) return;
+      setServerNowMs(correctedNowMs);
       setLiveClock(formatIstDateTime(new Date(correctedNowMs)));
 
-      const rot = await generateRotatingQrToken(
-        passData.pass.code,
-        passData.pass.secret,
-        correctedNowMs
-      );
-      if (!active) return;
+      if (activeItem?.availabilityStatus === "BEFORE_CUTOFF") {
+        const cutoffMs = new Date(activeItem.cutoffUtc).getTime();
+        const key = `${activeItem.mealDate}:${activeItem.mealType}`;
+        if (correctedNowMs >= cutoffMs && !autoUnlockedRef.current.has(key)) {
+          autoUnlockedRef.current.add(key);
+          void fetchAvailabilityAndPass();
+        }
+      }
 
-      setSecondsLeft(rot.secondsRemaining);
-      if (rot.token !== liveToken) {
-        setLiveToken(rot.token);
-        const dataUrl = await QRCode.toDataURL(rot.token, {
-          width: 260,
-          margin: 2,
-          color: { dark: "#18181B", light: "#FFFFFF" },
-        });
-        if (active) setQrImageUrl(dataUrl);
+      if (passData) {
+        const rot = await generateRotatingQrToken(
+          passData.pass.code,
+          passData.pass.secret,
+          correctedNowMs
+        );
+        if (!active) return;
+
+        setSecondsLeft(rot.secondsRemaining);
+        if (rot.token !== liveToken) {
+          setLiveToken(rot.token);
+          const dataUrl = await QRCode.toDataURL(rot.token, {
+            width: 260,
+            margin: 2,
+            color: { dark: "#18181B", light: "#FFFFFF" },
+          });
+          if (active) setQrImageUrl(dataUrl);
+        }
       }
     };
 
@@ -137,7 +197,14 @@ export default function StudentQrPage() {
       active = false;
       clearInterval(timer);
     };
-  }, [liveToken, passData, serverOffsetMs]);
+  }, [
+    activeItem,
+    availability,
+    fetchAvailabilityAndPass,
+    getMonotonicServerNowMs,
+    liveToken,
+    passData,
+  ]);
 
   const initials = profile?.name
     ? profile.name
@@ -172,9 +239,9 @@ export default function StudentQrPage() {
             window.location.assign("/pending");
             return;
           }
-          void fetchPass();
+          void fetchAvailabilityAndPass();
         }}
-        onResync={() => void fetchPass()}
+        onResync={() => void fetchAvailabilityAndPass()}
       />
       <div className="flex flex-col gap-gutter-md lg:gap-gutter-lg">
         {/* Hero Header & Meal Switcher */}
@@ -209,7 +276,10 @@ export default function StudentQrPage() {
                     type="button"
                     role="tab"
                     aria-selected={selected}
-                    onClick={() => setMealType(m)}
+                    onClick={() => {
+                      userSelectedMealRef.current = true;
+                      setMealType(m);
+                    }}
                     className={`relative py-1.5 px-3 rounded font-label text-label-md transition-colors duration-200 ${
                       selected
                         ? "text-light-on-primary"
@@ -224,8 +294,22 @@ export default function StudentQrPage() {
                         aria-hidden="true"
                       />
                     )}
-                    <span className="relative z-10">
-                      {m.charAt(0) + m.slice(1).toLowerCase()}
+                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                      <span>{m.charAt(0) + m.slice(1).toLowerCase()}</span>
+                      {(() => {
+                        const tabAvail = availability?.meals.find((item) => item.mealType === m);
+                        if (!tabAvail) return null;
+                        const meta = QR_STATUS_META[tabAvail.availabilityStatus];
+                        return (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                              selected ? "bg-light-on-primary/20 text-light-on-primary" : meta.badgeClass
+                            }`}
+                          >
+                            {meta.shortLabel}
+                          </span>
+                        );
+                      })()}
                     </span>
                   </button>
                 );
@@ -277,6 +361,65 @@ export default function StudentQrPage() {
             </div>
 
             {error && <Alert variant="warning">{error}</Alert>}
+
+            {!error && activeItem && activeItem.availabilityStatus === "BEFORE_CUTOFF" && (
+              <div className="rounded-md border border-light-warning/40 bg-light-warning-container/40 p-gutter-md lg:p-gutter-lg flex flex-col items-center text-center gap-gutter-sm">
+                <span
+                  className="material-symbols-outlined text-4xl text-light-warning"
+                  aria-hidden="true"
+                >
+                  lock_clock
+                </span>
+                <h2 className="font-headline text-headline-md text-light-on-surface">
+                  QR Not Available Yet
+                </h2>
+                <p className="font-body text-body-md text-light-on-surface-variant max-w-md">
+                  Your QR pass will be available after the booking cutoff.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-gutter-sm w-full pt-2">
+                  <div className="rounded bg-light-surface border border-light-outline-variant p-gutter-sm">
+                    <span className="block font-label text-label-sm text-light-on-surface-variant">
+                      Meal &amp; Date
+                    </span>
+                    <span className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                      {activeItem.label} · {activeItem.mealDate}
+                    </span>
+                  </div>
+                  <div className="rounded bg-light-surface border border-light-outline-variant p-gutter-sm">
+                    <span className="block font-label text-label-sm text-light-on-surface-variant">
+                      Configured Cut-off
+                    </span>
+                    <span className="font-mono text-mono-md text-light-on-surface tabular-nums">
+                      {activeItem.cutoffIstLabel}
+                    </span>
+                  </div>
+                  <div className="rounded bg-light-surface border border-light-outline-variant p-gutter-sm">
+                    <span className="block font-label text-label-sm text-light-on-surface-variant">
+                      Available In
+                    </span>
+                    <span className="font-mono text-mono-md font-semibold text-light-warning tabular-nums">
+                      {formatCutoffCountdown(activeItem.cutoffUtc, serverNowMs)}
+                    </span>
+                  </div>
+                </div>
+                <p className="font-mono text-xs text-light-on-surface-variant tabular-nums">
+                  IST Server Clock: {liveClock}
+                </p>
+              </div>
+            )}
+
+            {!error &&
+              activeItem &&
+              activeItem.availabilityStatus !== "BEFORE_CUTOFF" &&
+              activeItem.availabilityStatus !== "READY" &&
+              activeItem.availabilityStatus !== "SERVED" && (
+                <Alert variant="warning">
+                  <strong>
+                    {activeItem.label} ({activeItem.mealDate}):
+                  </strong>{" "}
+                  {activeItem.statusMessage}
+                </Alert>
+              )}
 
             {passData?.pass.status === "SERVED" && (
               <Alert variant="success">
@@ -344,10 +487,10 @@ export default function StudentQrPage() {
                 <div className="flex-1 flex flex-col gap-gutter-md min-w-0 w-full">
                   <div className="flex flex-col gap-gutter-xs">
                     <span className="font-headline text-headline-md text-light-on-surface">
-                      {mealType.charAt(0) + mealType.slice(1).toLowerCase()} Pass
+                      {mealType.charAt(0) + mealType.slice(1).toLowerCase()} Pass · {passData.pass.mealDate}
                     </span>
                     <span className="font-body text-body-md text-light-on-surface-variant tabular-nums">
-                      {MEAL_TIMINGS_TEXT[mealType]}
+                      {activeItem?.timingIst ?? "IST Mess Window"}
                     </span>
                   </div>
 
@@ -388,7 +531,7 @@ export default function StudentQrPage() {
               type="button"
               whileHover={{ y: -1 }}
               whileTap={{ scale: 0.97 }}
-              onClick={fetchPass}
+              onClick={fetchAvailabilityAndPass}
               disabled={loading}
               className="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container disabled:opacity-60"
             >

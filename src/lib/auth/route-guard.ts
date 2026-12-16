@@ -5,7 +5,8 @@ export interface RouteGuardUser {
   approvalStatus?: ApprovalStatus | null;
 }
 
-const AUTH_ENTRY_ROUTES = new Set(["/login", "/register", "/reset-password", "/admin/login"]);
+const STUDENT_AUTH_ENTRY_ROUTES = new Set(["/login", "/register", "/reset-password"]);
+const ADMIN_LOGIN_ROUTE = "/admin/login";
 const STUDENT_APPROVED_PREFIXES = [
   "/dashboard",
   "/menu",
@@ -47,8 +48,15 @@ export function getRouteGuardRedirect(
     return null;
   }
 
-  // Auth entry pages (/login, /register, /reset-password, /admin/login)
-  if (AUTH_ENTRY_ROUTES.has(pathname)) {
+  // Admin portal login page: allow signed-out users and non-admin sessions (to switch accounts)
+  // while redirecting already-authenticated admins straight to /admin.
+  if (pathname === ADMIN_LOGIN_ROUTE) {
+    if (user?.role === Role.ADMIN) return "/admin";
+    return null;
+  }
+
+  // Student/general auth entry pages (/login, /register, /reset-password)
+  if (STUDENT_AUTH_ENTRY_ROUTES.has(pathname)) {
     return user ? resolveUserHomeRoute(user) : null;
   }
 
@@ -70,7 +78,7 @@ export function getRouteGuardRedirect(
 
   // Protected admin routes (/admin and /admin/* except /admin/login handled above)
   if (matchesPrefix(pathname, "/admin")) {
-    if (!user) return "/login";
+    if (!user) return ADMIN_LOGIN_ROUTE;
     if (user.role !== Role.ADMIN) return resolveUserHomeRoute(user);
     return null;
   }

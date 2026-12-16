@@ -7,7 +7,7 @@ import {
   verifyLoginChallengeToken,
   verifyRegistrationCorrectionToken,
 } from "@/lib/auth/session";
-import { BadRequestError, ConflictError, UnauthorizedError } from "@/lib/errors";
+import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from "@/lib/errors";
 import {
   encryptPhone,
   generateOpaqueToken,
@@ -331,6 +331,7 @@ export async function loginWithPassword(input: {
   password: string;
   trustedDeviceCookie: string | null;
   ipAddress: string;
+  portal?: "ADMIN" | "STUDENT";
   now?: Date;
 }) {
   const now = input.now ?? new Date();
@@ -358,6 +359,10 @@ export async function loginWithPassword(input: {
   }
 
   await clearPasswordFailures(normalizedEmail);
+
+  if (input.portal === "ADMIN" && user.role !== Role.ADMIN) {
+    throw new ForbiddenError("This portal is for administrators only.", "ADMIN_PORTAL_ONLY");
+  }
 
   // Admins ALWAYS require OTP on every login (no trusted-device bypass)
   if (user.role === Role.STUDENT && user.emailVerifiedAt && input.trustedDeviceCookie) {
@@ -393,6 +398,7 @@ export async function loginWithPassword(input: {
     userId: user.id,
     email: user.email,
     role: user.role,
+    portal: input.portal,
     now,
   });
 
@@ -427,8 +433,11 @@ export async function verifyLoginOtp(input: {
   }
 
   const user = await userRepository.findById(challenge.userId);
-  if (!user || !user.isActive) {
+  if (!user || !user.isActive || user.role !== challenge.role) {
     throw new UnauthorizedError("Login session expired. Please sign in again.", "INVALID_SESSION");
+  }
+  if (challenge.portal === "ADMIN" && user.role !== Role.ADMIN) {
+    throw new ForbiddenError("This portal is for administrators only.", "ADMIN_PORTAL_ONLY");
   }
 
   const purpose = user.emailVerifiedAt ? OtpPurpose.LOGIN : OtpPurpose.REGISTRATION;

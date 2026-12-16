@@ -46,7 +46,7 @@ vi.mock("@/repositories/otp.repository", () => ({
       otpMockStore.push(rec);
       return rec;
     }),
-    incrementAttempts: vi.fn(),
+    incrementAttempts: vi.fn(async () => ({ attempts: 1, maxAttempts: 3 })),
     markConsumed: vi.fn(),
   },
 }));
@@ -74,7 +74,10 @@ vi.mock("@/repositories/user.repository", () => ({
   },
 }));
 
-import { loginWithPassword } from "../auth.service";
+import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
+import { ForbiddenError } from "@/lib/errors";
+import { hashOtpCode } from "../otp.service";
+import { loginWithPassword, verifyLoginOtp } from "../auth.service";
 
 describe("auth.service login rules", () => {
   beforeEach(async () => {
@@ -161,5 +164,74 @@ describe("auth.service login rules", () => {
 
     expect(res.requiresOtp).toBe(true);
     expect(res.role).toBe(Role.ADMIN);
+  });
+
+  it("rejects student credentials when portal=ADMIN and completes admin OTP flow with ADMIN session role", async () => {
+    await expect(
+      loginWithPassword({
+        email: "admin@example.edu",
+        password: "WrongAdminPassword",
+        trustedDeviceCookie: null,
+        ipAddress: "127.0.0.1",
+        portal: "ADMIN",
+      })
+    ).rejects.toThrow("Invalid email or password.");
+
+    await expect(
+      loginWithPassword({
+        email: "student@example.edu",
+        password: "CorrectPass123!",
+        trustedDeviceCookie: null,
+        ipAddress: "127.0.0.1",
+        portal: "ADMIN",
+      })
+    ).rejects.toThrow(ForbiddenError);
+
+    const step1 = await loginWithPassword({
+      email: "admin@example.edu",
+      password: "CorrectPass123!",
+      trustedDeviceCookie: null,
+      ipAddress: "127.0.0.1",
+      portal: "ADMIN",
+    });
+    expect(step1.requiresOtp).toBe(true);
+    if (!step1.requiresOtp) throw new Error("Expected OTP challenge");
+
+    const { otpRepository } = await import("@/repositories/otp.repository");
+    const otpRec = otpMockStore[otpMockStore.length - 1]!;
+    vi.mocked(otpRepository.findLatestByEmailAndPurpose).mockResolvedValueOnce({
+      id: otpRec.id,
+      email: "admin@example.edu",
+      purpose: "LOGIN",
+      codeHash: hashOtpCode("admin@example.edu", "LOGIN", "123456"),
+      attempts: 0,
+      maxAttempts: 3,
+      expiresAt: new Date(Date.now() + 60_000),
+      consumedAt: null,
+      createdAt: new Date(),
+    });
+
+    const step2 = await verifyLoginOtp({
+      challengeToken: step1.challengeToken,
+      code: "123456",
+      rememberDevice: true,
+      userAgent: "vitest",
+      ipAddress: "127.0.0.1",
+    });
+
+    expect(step2.role).toBe(Role.ADMIN);
+    expect(step2.approvalStatus).toBeNull();
+    expect(step2.newTrustedDeviceToken).toBeNull();
+
+    const verifiedSession = verifySessionToken(step2.session.token);
+    expect(verifiedSession?.role).toBe(Role.ADMIN);
+
+    const expired = createSessionToken({
+      userId: "user_admin",
+      role: Role.ADMIN,
+      sessionVersion: 1,
+      now: new Date(Date.now() - 10 * 60 * 60 * 1000),
+    });
+    expect(verifySessionToken(expired.token)).toBeNull();
   });
 });

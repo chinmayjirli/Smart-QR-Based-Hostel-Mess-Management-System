@@ -18,8 +18,8 @@ describe("route-guard rules", () => {
     expect(resolveUserHomeRoute(adminUser)).toBe("/admin");
   });
 
-  it("redirects signed-in users away from /login, /register, /reset-password, and /admin/login", () => {
-    for (const authPath of ["/login", "/register", "/reset-password", "/admin/login"]) {
+  it("redirects signed-in users away from student auth pages and keeps /admin/login accessible for role switching", () => {
+    for (const authPath of ["/login", "/register", "/reset-password"]) {
       expect(getRouteGuardRedirect(authPath, null)).toBeNull();
       expect(getRouteGuardRedirect(authPath, pendingStudent)).toBe("/pending");
       expect(getRouteGuardRedirect(authPath, rejectedStudent)).toBe("/pending");
@@ -27,19 +27,22 @@ describe("route-guard rules", () => {
       expect(getRouteGuardRedirect(authPath, approvedStudent)).toBe("/dashboard");
       expect(getRouteGuardRedirect(authPath, adminUser)).toBe("/admin");
     }
+
+    // /admin/login must allow signed-out users AND signed-in students (never redirecting a student clicking Admin Login to /pending)
+    expect(getRouteGuardRedirect("/admin/login", null)).toBeNull();
+    expect(getRouteGuardRedirect("/admin/login", pendingStudent)).toBeNull();
+    expect(getRouteGuardRedirect("/admin/login", rejectedStudent)).toBeNull();
+    expect(getRouteGuardRedirect("/admin/login", suspendedStudent)).toBeNull();
+    expect(getRouteGuardRedirect("/admin/login", approvedStudent)).toBeNull();
+    expect(getRouteGuardRedirect("/admin/login", adminUser)).toBe("/admin");
   });
 
-  it("redirects signed-out visitors opening protected routes to /login", () => {
-    for (const protectedPath of [
-      "/pending",
-      "/dashboard",
-      "/meals",
-      "/qr",
-      "/settings",
-      "/admin",
-      "/admin/scanner",
-    ]) {
+  it("redirects signed-out or expired visitors opening protected routes to the matching login page", () => {
+    for (const protectedPath of ["/pending", "/dashboard", "/meals", "/qr", "/settings"]) {
       expect(getRouteGuardRedirect(protectedPath, null)).toBe("/login");
+    }
+    for (const adminPath of ["/admin", "/admin/scanner", "/admin/students"]) {
+      expect(getRouteGuardRedirect(adminPath, null)).toBe("/admin/login");
     }
   });
 

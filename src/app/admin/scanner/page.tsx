@@ -187,6 +187,7 @@ export default function AdminScannerPage() {
 
       inFlightVerifyRef.current = true;
       setVerifying(true);
+      let result: ScanResultDto;
       try {
         const res = await fetch("/api/admin/scan", {
           method: "POST",
@@ -197,7 +198,6 @@ export default function AdminScannerPage() {
           }),
         });
 
-        let result: ScanResultDto;
         if (!res.ok) {
           const errPayload = (await res.json().catch(() => ({}))) as {
             error?: { message?: string };
@@ -209,17 +209,17 @@ export default function AdminScannerPage() {
         } else {
           result = (await res.json()) as ScanResultDto;
         }
-
-        const isValid = result.verdict === "VALID";
-        setLastResult(result);
-        triggerScanVibration(isValid);
-        playScanSound(isValid, soundEnabled);
-        await refreshSummary();
-        return result;
       } finally {
         inFlightVerifyRef.current = false;
         setVerifying(false);
       }
+
+      const isValid = result.verdict === "VALID";
+      setLastResult(result);
+      triggerScanVibration(isValid);
+      playScanSound(isValid, soundEnabled);
+      void refreshSummary();
+      return result;
     },
     [demoMealOverride, isDemoModeFlag, lastResult, refreshSummary, soundEnabled]
   );

@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatInr } from "@/lib/money/paise";
+import { selectReportChartRows } from "@/lib/reports/insights";
 import { addIstDays, toIstDateString } from "@/lib/time/ist";
 
 type RangeOpt = "1d" | "3m" | "6m" | "12m" | "custom";
@@ -145,6 +146,7 @@ export default function AdminReportsPage() {
   const bookedTotal = data?.report.totals.booked ?? 0;
   const servedTotal = data?.report.totals.served ?? 0;
   const cancelledTotal = data?.report.totals.cancelled ?? 0;
+  const chartRows = data ? selectReportChartRows(data.report.rows, view, 31) : [];
   const attendancePct = bookedTotal > 0 ? Math.round((servedTotal / bookedTotal) * 100) : 0;
   const ringCirc = 163.36;
   const ringDashOffset = ringCirc - (attendancePct / 100) * ringCirc;
@@ -363,19 +365,43 @@ export default function AdminReportsPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Meals &amp; Attendance Bar Chart</CardTitle>
+                {data.report.rows.length > chartRows.length && (
+                  <CardDescription>
+                    {view === "day"
+                      ? `Showing ${chartRows.length} most recent active days (out of ${data.report.rows.length} days in range)`
+                      : `Showing top ${chartRows.length} active entries (out of ${data.report.rows.length})`}
+                  </CardDescription>
+                )}
               </CardHeader>
               <CardContent>
-                {data.report.rows.length === 0 ? (
+                {chartRows.length === 0 ? (
                   <p className="py-8 text-center text-sm text-muted-foreground">
                     No data rows available to chart for this range.
                   </p>
                 ) : (
-                  <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={data.report.rows.slice(0, 31)}>
+                  <div className="h-80 w-full min-w-0" data-testid="reports-bar-chart">
+                    <ResponsiveContainer width="100%" height={300}>
+                      <BarChart
+                        data={chartRows}
+                        margin={{ top: 12, right: 16, left: 0, bottom: 8 }}
+                      >
                         <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                        <YAxis allowDecimals={false} />
+                        <XAxis
+                          dataKey="label"
+                          tick={{ fontSize: 11 }}
+                          interval="preserveStartEnd"
+                          angle={view === "student" ? -20 : 0}
+                          textAnchor={view === "student" ? "end" : "middle"}
+                          height={view === "student" ? 56 : 30}
+                          tickFormatter={(val: string) =>
+                            view === "day" && /^\d{4}-\d{2}-\d{2}$/.test(val)
+                              ? val.slice(5)
+                              : val.length > 18
+                                ? `${val.slice(0, 16)}…`
+                                : val
+                          }
+                        />
+                        <YAxis allowDecimals={false} domain={[0, "auto"]} />
                         <Tooltip />
                         <Legend />
                         <Bar dataKey="served" name="Served" fill="#1d855f" />

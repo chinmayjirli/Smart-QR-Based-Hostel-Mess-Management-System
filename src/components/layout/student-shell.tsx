@@ -4,7 +4,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import {
   AnimatedValueTransition,
@@ -98,7 +97,6 @@ function StudentShellInner({
   const [refundPulse, setRefundPulse] = useState(false);
   const [navToast, setNavToast] = useState<string | null>(null);
   const [liveToast, setLiveToast] = useState<{ title: string; body: string } | null>(null);
-  const [demoMode, setDemoMode] = useState(false);
   const [bellOpen, setBellOpen] = useState(false);
   const [bellSwing, setBellSwing] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -110,17 +108,6 @@ function StudentShellInner({
   useEffect(() => {
     setLiveRefundPaise(refundBalancePaise);
   }, [refundBalancePaise]);
-
-  useEffect(() => {
-    fetch("/api/health", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json: { demoMode?: boolean } | null) => {
-        if (json && typeof json.demoMode === "boolean") {
-          setDemoMode(json.demoMode);
-        }
-      })
-      .catch(() => undefined);
-  }, []);
 
   const refreshRefundBalance = useCallback(async () => {
     if (!approved) return;
@@ -290,9 +277,6 @@ function StudentShellInner({
       className="relative overflow-hidden min-h-screen flex flex-col justify-between max-w-md mx-auto bg-light-surface border-x border-light-outline-variant lg:max-w-none lg:mx-0 lg:border-x-0"
     >
       <StitchBackdropLayer mobileBg={mobileBg} desktopBg={desktopBg} />
-      <div className="relative z-20">
-        <DemoModeBanner active={demoMode} />
-      </div>
 
       <div className="relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg gap-gutter-md lg:gap-gutter-lg">
         {/* Top Brand & Navigation Header */}

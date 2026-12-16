@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ApprovalStatus, MealType, PlanType, SubscriptionStatus } from "@prisma/client";
 import { AnimatePresence, motion } from "motion/react";
 import { StudentShell } from "@/components/layout/student-shell";
+import { MealQrAvailabilityCard } from "@/components/qr/meal-qr-availability-card";
 import {
   DashboardSkeleton,
   DishVisualThumb,
@@ -150,6 +151,7 @@ export default function StudentDashboardPage() {
   const [reapplyRoom, setReapplyRoom] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [cancellingMeal, setCancellingMeal] = useState<MealType | null>(null);
+  const [qrRefreshKey, setQrRefreshKey] = useState(0);
 
   const loadProfile = useCallback(async () => {
     setCheckingStatus(true);
@@ -191,6 +193,7 @@ export default function StudentDashboardPage() {
       setLastChecked(formatIstDateTime(new Date()));
 
       if (json.approvalStatus === ApprovalStatus.APPROVED) {
+        setQrRefreshKey((k) => k + 1);
         const today = toIstDateString();
         const [menuRes, mealsRes] = await Promise.all([
           fetch("/api/student/menu?days=1"),
@@ -833,103 +836,12 @@ export default function StudentDashboardPage() {
                   </motion.div>
                 </motion.div>
 
-                {/* Right Quick QR Pass Card */}
-                <motion.div
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  whileHover={{ y: -2 }}
-                  transition={{ duration: 0.34, delay: 0.08, ease: MM_EASE }}
-                  className="lg:col-span-4 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col items-center justify-between gap-gutter-sm text-center transition-shadow hover:shadow-md"
-                >
-                  <div className="w-full flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 font-label text-label-lg text-light-on-surface">
-                      <span
-                        className="relative flex h-2 w-2 items-center justify-center"
-                        aria-hidden="true"
-                      >
-                        {!isOfflineSnapshot && (
-                          <span className="animate-live-ring absolute inline-flex h-full w-full rounded-full bg-light-success" />
-                        )}
-                        <span
-                          className={`relative inline-flex h-2 w-2 rounded-full ${
-                            isOfflineSnapshot ? "bg-light-warning" : "bg-light-success"
-                          }`}
-                        />
-                      </span>
-                      <span>{isOfflineSnapshot ? "QR Offline" : "Live Mess QR"}</span>
-                    </span>
-                    <span className="font-label text-label-md px-2.5 py-0.5 rounded-full bg-light-success-container text-light-on-success-container">
-                      {data.messId}
-                    </span>
-                  </div>
-
-                  <div className="hidden lg:block relative p-3 rounded-md bg-light-surface border border-light-outline overflow-hidden group">
-                    <span
-                      className="pointer-events-none absolute top-1.5 left-1.5 w-2.5 h-2.5 border-t-2 border-l-2 border-light-primary/60 rounded-tl-sm"
-                      aria-hidden="true"
-                    />
-                    <span
-                      className="pointer-events-none absolute top-1.5 right-1.5 w-2.5 h-2.5 border-t-2 border-r-2 border-light-primary/60 rounded-tr-sm"
-                      aria-hidden="true"
-                    />
-                    <span
-                      className="pointer-events-none absolute bottom-1.5 left-1.5 w-2.5 h-2.5 border-b-2 border-l-2 border-light-primary/60 rounded-bl-sm"
-                      aria-hidden="true"
-                    />
-                    <span
-                      className="pointer-events-none absolute bottom-1.5 right-1.5 w-2.5 h-2.5 border-b-2 border-r-2 border-light-primary/60 rounded-br-sm"
-                      aria-hidden="true"
-                    />
-                    <span
-                      className="mm-qr-card-beam pointer-events-none absolute inset-x-2 top-2 h-0.5 bg-gradient-to-r from-transparent via-light-primary to-transparent"
-                      aria-hidden="true"
-                    />
-                    <svg
-                      className="w-24 h-24 text-charcoal transition-transform duration-300 group-hover:scale-105"
-                      viewBox="0 0 24 24"
-                      fill="currentColor"
-                      aria-label="MessMate QR Pass"
-                    >
-                      <path d="M3 3h8v8H3V3zm2 2v4h4V5H5zm8-2h8v8h-8V3zm2 2v4h4V5h-4zM3 13h8v8H3v-8zm2 2v4h4v-4H5zm10 0h2v2h-2v-2zm4 0h2v2h-2v-2zm-4 4h2v2h-2v-2zm2-2h2v2h-2v-2zm2 2h2v2h-2v-2zm-6-6h2v2h-2v-2z" />
-                    </svg>
-                  </div>
-
-                  <motion.div
-                    className="w-full"
-                    whileHover={isOfflineSnapshot ? undefined : { scale: 1.015 }}
-                    whileTap={isOfflineSnapshot ? undefined : { scale: 0.97 }}
-                    transition={MM_SPRING}
-                  >
-                    {isOfflineSnapshot ? (
-                      <button
-                        id="btn-open-qr"
-                        type="button"
-                        disabled
-                        className="w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-surface-container text-light-on-surface-variant border border-light-outline-variant font-label text-label-lg lg:text-label-md opacity-70 cursor-not-allowed"
-                      >
-                        <span className="material-symbols-outlined text-body-lg lg:text-body-md" aria-hidden="true">
-                          wifi_off
-                        </span>
-                        <span>QR Pass Requires Internet</span>
-                      </button>
-                    ) : (
-                      <Link
-                        id="btn-open-qr"
-                        href="/qr"
-                        className="group w-full inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-3 lg:py-2.5 rounded bg-light-primary text-light-on-primary font-label text-label-lg lg:text-label-md shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-primary-container"
-                      >
-                        <span
-                          className="material-symbols-outlined text-body-lg lg:text-body-md transition-transform duration-200 group-hover:rotate-6"
-                          aria-hidden="true"
-                        >
-                          qr_code_2
-                        </span>
-                        <span className="lg:hidden">Show Mess QR Pass</span>
-                        <span className="hidden lg:inline">Open Rotating QR Pass</span>
-                      </Link>
-                    )}
-                  </motion.div>
-                </motion.div>
+                {/* Right Meal-Aware QR Availability Card */}
+                <MealQrAvailabilityCard
+                  messId={data.messId}
+                  isOfflineSnapshot={isOfflineSnapshot}
+                  refreshKey={qrRefreshKey}
+                />
               </section>
 
               {/* Two-Column Core: Today's Meal Service + Today's Menu Preview */}

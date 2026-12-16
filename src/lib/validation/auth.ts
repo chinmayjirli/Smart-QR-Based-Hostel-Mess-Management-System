@@ -57,6 +57,7 @@ export const loginPasswordSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "Password is required"),
   turnstileToken: z.string().optional(),
+  portal: z.enum(["ADMIN", "STUDENT"]).optional(),
 });
 
 export const loginOtpSchema = z.object({

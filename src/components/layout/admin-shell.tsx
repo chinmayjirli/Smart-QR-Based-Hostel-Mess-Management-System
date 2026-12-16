@@ -21,7 +21,6 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { DemoModeBanner } from "@/components/layout/demo-mode-banner";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { ConnectionStatusPill } from "@/components/realtime/connection-status-pill";
@@ -131,7 +130,7 @@ function AdminShellInner({
         fetch("/api/health", { cache: "no-store" }),
       ]);
       if (notifRes.status === 401) {
-        router.push("/login?expired=1");
+        window.location.assign("/admin/login?expired=1");
         return;
       }
 
@@ -227,7 +226,7 @@ function AdminShellInner({
         demoMode,
       });
     }
-  }, [demoMode, emitStatus, healthOk, istTime, realtimeStatus, router]);
+  }, [demoMode, emitStatus, healthOk, istTime, realtimeStatus]);
 
   useRealtimeEvent(
     [
@@ -417,9 +416,6 @@ function AdminShellInner({
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface text-light-on-surface">
       <StitchBackdropLayer mobileBg="/images/admin-bg.png" desktopBg="/images/admin-bg.png" />
-      <div className="relative z-30">
-        <DemoModeBanner active={demoMode} />
-      </div>
 
       {/* Mobile Drawer */}
       {drawerOpen && (

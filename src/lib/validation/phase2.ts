@@ -17,6 +17,10 @@ export const qrPassRequestSchema = z.object({
   mealType: z.nativeEnum(MealType),
 });
 
+export const qrAvailabilityQuerySchema = z.object({
+  date: istDateStringSchema.optional(),
+});
+
 export const prebookGuestsSchema = z.object({
   mealDate: istDateStringSchema,
   mealType: z.nativeEnum(MealType),

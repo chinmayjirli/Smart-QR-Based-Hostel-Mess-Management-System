@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveUserHomeRoute } from "@/lib/auth/route-guard";
 import { getTrustedDeviceCookie, setSessionCookie } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/errors";
 import { extractClientIp } from "@/lib/security/rate-limit";
@@ -19,6 +20,7 @@ export async function POST(req: NextRequest) {
       password: parsed.password,
       trustedDeviceCookie,
       ipAddress,
+      portal: parsed.portal,
     });
 
     if (!result.requiresOtp) {
@@ -27,6 +29,10 @@ export async function POST(req: NextRequest) {
         requiresOtp: false,
         role: result.role,
         approvalStatus: result.approvalStatus,
+        redirectTo: resolveUserHomeRoute({
+          role: result.role,
+          approvalStatus: result.approvalStatus,
+        }),
       });
     }
 

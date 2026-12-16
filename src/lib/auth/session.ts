@@ -85,6 +85,7 @@ export function createLoginChallengeToken(input: {
   userId: string;
   email: string;
   role: Role;
+  portal?: "ADMIN" | "STUDENT";
   now?: Date;
 }): string {
   const nowMs = (input.now ?? new Date()).getTime();
@@ -93,6 +94,7 @@ export function createLoginChallengeToken(input: {
     userId: input.userId,
     email: input.email,
     role: input.role,
+    ...(input.portal ? { portal: input.portal } : {}),
     expiresAt: nowMs + 10 * 60 * 1000,
   });
 }
@@ -100,18 +102,24 @@ export function createLoginChallengeToken(input: {
 export function verifyLoginChallengeToken(
   token: string,
   now: Date = new Date()
-): { userId: string; email: string; role: Role } | null {
+): { userId: string; email: string; role: Role; portal?: "ADMIN" | "STUDENT" } | null {
   const payload = decodeSignedToken<{
     kind?: string;
     userId?: string;
     email?: string;
     role?: Role;
+    portal?: "ADMIN" | "STUDENT";
     expiresAt?: number;
   }>(token);
   if (!payload || payload.kind !== "login_challenge") return null;
   if (!payload.userId || !payload.email || !payload.role || !payload.expiresAt) return null;
   if (payload.expiresAt <= now.getTime()) return null;
-  return { userId: payload.userId, email: payload.email, role: payload.role };
+  return {
+    userId: payload.userId,
+    email: payload.email,
+    role: payload.role,
+    portal: payload.portal,
+  };
 }
 
 export function createRegistrationCorrectionToken(input: {

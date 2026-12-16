@@ -4,7 +4,7 @@ import {
   createReportExcelBuffer,
   createReportPdfBuffer,
 } from "@/lib/reports/export";
-import { buildReportInsights } from "@/lib/reports/insights";
+import { buildReportInsights, selectReportChartRows } from "@/lib/reports/insights";
 
 vi.mock("@/lib/db/prisma", () => ({
   prisma: {
@@ -108,5 +108,40 @@ describe("report.service, insights, and exporters", () => {
       insights,
     });
     expect(pdfBuf.subarray(0, 4).toString("utf8")).toBe("%PDF");
+  });
+
+  it("selects recent active days in day view and highest-activity students in student view for charts", () => {
+    const dayRows = Array.from({ length: 90 }, (_, idx) => {
+      const day = String((idx % 28) + 1).padStart(2, "0");
+      const active = idx >= 60;
+      return {
+        key: `d-${idx}`,
+        label: `2026-${idx < 30 ? "09" : idx < 60 ? "10" : "11"}-${day}`,
+        booked: 90,
+        served: active ? 70 : 0,
+        cancelled: active ? 5 : 0,
+        noShow: active ? 3 : 0,
+        refundCreditPaise: active ? 20000 : 0,
+        guests: active ? 2 : 0,
+      };
+    });
+
+    const selectedDays = selectReportChartRows(dayRows, "day", 31);
+    expect(selectedDays).toHaveLength(30);
+    expect(selectedDays.every((r) => r.served === 70)).toBe(true);
+
+    const studentRows = Array.from({ length: 40 }, (_, idx) => ({
+      key: `s-${idx}`,
+      label: `Student ${idx}`,
+      booked: 90,
+      served: idx === 39 ? 50 : 1,
+      cancelled: 0,
+      noShow: 0,
+      refundCreditPaise: 0,
+      guests: 0,
+    }));
+    const selectedStudents = selectReportChartRows(studentRows, "student", 10);
+    expect(selectedStudents).toHaveLength(10);
+    expect(selectedStudents[0]?.label).toBe("Student 39");
   });
 });

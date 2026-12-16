@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,8 +11,19 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 
+function resolveSafePostLoginTarget(payload: {
+  role?: string;
+  approvalStatus?: string | null;
+  redirectTo?: string;
+}): "/admin" | "/dashboard" | "/pending" {
+  if (payload.role === "ADMIN") return "/admin";
+  if (payload.redirectTo === "/dashboard" || payload.approvalStatus === "APPROVED") {
+    return "/dashboard";
+  }
+  return "/pending";
+}
+
 export default function LoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
@@ -49,6 +59,7 @@ export default function LoginPage() {
         challengeToken?: string;
         role?: string;
         approvalStatus?: string | null;
+        redirectTo?: string;
         message?: string;
         error?: { message: string };
       };
@@ -60,11 +71,7 @@ export default function LoginPage() {
 
       if (!json.requiresOtp) {
         clearAllAccountOfflineData();
-        if (json.role === "ADMIN") {
-          router.push("/admin");
-        } else {
-          router.push(json.approvalStatus === "APPROVED" ? "/dashboard" : "/pending");
-        }
+        window.location.assign(resolveSafePostLoginTarget(json));
         return;
       }
 
@@ -96,6 +103,7 @@ export default function LoginPage() {
       const json = (await res.json()) as {
         role?: string;
         approvalStatus?: string | null;
+        redirectTo?: string;
         error?: { message: string };
       };
 
@@ -105,11 +113,7 @@ export default function LoginPage() {
       }
 
       clearAllAccountOfflineData();
-      if (json.role === "ADMIN") {
-        router.push("/admin");
-      } else {
-        router.push(json.approvalStatus === "APPROVED" ? "/dashboard" : "/pending");
-      }
+      window.location.assign(resolveSafePostLoginTarget(json));
     } catch {
       setError("Network error while verifying OTP.");
     } finally {

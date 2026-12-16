@@ -58,7 +58,7 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await adminPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();
 
   await adminPage.waitForURL("**/admin");
-  await expect(adminPage.getByTestId("demo-mode-banner")).toBeVisible({ timeout: 10000 });
+  await expect(adminPage.getByTestId("demo-mode-banner")).toHaveCount(0);
   await expect(adminPage.getByText(/^Live · /)).toBeVisible({ timeout: 10000 });
   await expect(adminPage.getByText("E2E Test Student")).toHaveCount(0);
 

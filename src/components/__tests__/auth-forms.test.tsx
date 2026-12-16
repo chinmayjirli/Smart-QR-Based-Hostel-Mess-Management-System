@@ -9,6 +9,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/register",
 }));
 
+import AdminLoginPage from "@/app/admin/login/page";
+import LoginPage from "@/app/login/page";
 import RegisterPage from "@/app/register/page";
 
 describe("RegisterPage & registration validation", () => {
@@ -102,6 +104,112 @@ describe("RegisterPage & registration validation", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/must accept the personal data consent/i)).toBeInTheDocument();
+    });
+  });
+
+  it("AdminLoginPage enforces portal=ADMIN and navigates strictly to /admin (never /pending)", async () => {
+    const assignMock = vi.fn();
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, assign: assignMock, search: "" },
+      configurable: true,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/api/public/demo-info")) {
+          return new Response(JSON.stringify({ demoMode: false, accounts: [] }), { status: 200 });
+        }
+        if (url.includes("/api/auth/login/verify-otp")) {
+          return new Response(
+            JSON.stringify({ authenticated: true, role: "ADMIN", redirectTo: "/admin" }),
+            { status: 200 }
+          );
+        }
+        if (url.includes("/api/auth/login")) {
+          return new Response(
+            JSON.stringify({
+              requiresOtp: true,
+              challengeToken: "signed-admin-challenge",
+              role: "ADMIN",
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    render(<AdminLoginPage />);
+    fireEvent.change(screen.getByLabelText(/Admin Email/i), {
+      target: { value: "admin@example.edu" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/i), { target: { value: "AdminPass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send Login OTP/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/6-Digit Admin OTP/i)).toBeInTheDocument();
+    });
+    fireEvent.change(screen.getByLabelText(/6-Digit Admin OTP/i), { target: { value: "654321" } });
+    fireEvent.click(screen.getByRole("button", { name: /Sign in to Admin Portal/i }));
+
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith("/admin");
+    });
+    expect(assignMock).not.toHaveBeenCalledWith("/pending");
+  });
+
+  it("LoginPage routes approved student to /dashboard and pending student to /pending", async () => {
+    const assignMock = vi.fn();
+    Object.defineProperty(window, "location", {
+      value: { ...window.location, assign: assignMock, search: "" },
+      configurable: true,
+    });
+
+    let scenario: "APPROVED" | "PENDING" = "APPROVED";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/api/auth/login")) {
+          return new Response(
+            JSON.stringify({
+              requiresOtp: false,
+              role: "STUDENT",
+              approvalStatus: scenario,
+              redirectTo: scenario === "APPROVED" ? "/dashboard" : "/pending",
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({}), { status: 200 });
+      })
+    );
+
+    const { unmount } = render(<LoginPage />);
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "approved@example.edu" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/i), { target: { value: "Pass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
+
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith("/dashboard");
+    });
+    unmount();
+
+    assignMock.mockClear();
+    scenario = "PENDING";
+    render(<LoginPage />);
+    fireEvent.change(screen.getByLabelText(/Email Address/i), {
+      target: { value: "pending@example.edu" },
+    });
+    fireEvent.change(screen.getByLabelText(/^Password/i), { target: { value: "Pass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Continue$/i }));
+
+    await waitFor(() => {
+      expect(assignMock).toHaveBeenCalledWith("/pending");
     });
   });
 });

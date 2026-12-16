@@ -2,7 +2,6 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ShieldCheck, Sparkles } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
@@ -14,7 +13,6 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 
 export default function AdminLoginPage() {
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
@@ -25,6 +23,12 @@ export default function AdminLoginPage() {
   const [demoAdmin, setDemoAdmin] = useState<{ email: string; password: string } | null>(null);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("expired") === "1") {
+        setInfo("Your admin session expired. Please sign in again.");
+      }
+    }
     fetch("/api/public/demo-info")
       .then((res) => (res.ok ? res.json() : null))
       .then(
@@ -51,7 +55,7 @@ export default function AdminLoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, portal: "ADMIN" }),
       });
       const json = (await res.json()) as {
         requiresOtp?: boolean;
@@ -88,13 +92,21 @@ export default function AdminLoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ challengeToken, code: otpCode, rememberDevice: false }),
       });
-      const json = (await res.json()) as { role?: string; error?: { message: string } };
+      const json = (await res.json()) as {
+        role?: string;
+        redirectTo?: string;
+        error?: { message: string };
+      };
       if (!res.ok) {
         setError(json.error?.message ?? "OTP verification failed.");
         return;
       }
+      if (json.role !== "ADMIN") {
+        setError("This portal is for administrators only.");
+        return;
+      }
       clearAllAccountOfflineData();
-      router.push("/admin");
+      window.location.assign(json.redirectTo === "/admin" ? "/admin" : "/admin");
     } catch {
       setError("Network error.");
     } finally {

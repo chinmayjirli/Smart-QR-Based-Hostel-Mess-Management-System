@@ -95,6 +95,7 @@ export interface ScannerSummaryResult {
   rejectedCount: number;
   passRate: number | null;
   recentScans: RecentGateScanRow[];
+  successfulScans: RecentGateScanRow[];
 }
 
 function getEffectiveScheduleFromSetting(
@@ -464,6 +465,7 @@ export async function scanQrPass(input: {
           defaultGateName,
           activeSetting,
           activeDemoMealOverride,
+          todayIst,
           now
         );
         await logEvent({
@@ -588,6 +590,7 @@ export async function scanQrPass(input: {
     }
 
     if (pass.student.approvalStatus !== ApprovalStatus.APPROVED || !lifecycle.canViewAndEat) {
+      const notApproved = pass.student.approvalStatus !== ApprovalStatus.APPROVED;
       await logEvent({
         verdictCode: "PLAN_EXPIRED",
         passId: pass.id,
@@ -601,7 +604,9 @@ export async function scanQrPass(input: {
           verdict: "PLAN_EXPIRED",
           gateName,
           planState: lifecycle.state,
-          message: "Student mess plan is expired.",
+          message: notApproved
+            ? "Student account is not eligible for mess service."
+            : "Student mess plan is expired.",
           studentBase,
           mealDate: pass.mealDate,
           mealType: pass.mealType,
@@ -707,6 +712,30 @@ export async function scanQrPass(input: {
     }
 
     if (activeDemoMealOverride) {
+      if (pass.mealDate !== todayIst) {
+        const verdict = pass.mealDate > todayIst ? "TOO_EARLY" : "OUTSIDE_WINDOW";
+        await logEvent({
+          verdictCode: verdict,
+          passId: pass.id,
+          studentId: pass.studentId,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict,
+            gateName,
+            planState: lifecycle.state,
+            demoMealOverrideUsed: activeDemoMealOverride,
+            message: `This pass is for ${pass.mealDate} (${pass.mealType}), not today (${todayIst}).`,
+            studentBase,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+          events: outboxEvents,
+        };
+      }
       if (pass.mealType !== activeDemoMealOverride) {
         await logEvent({
           verdictCode: "OUTSIDE_WINDOW",
@@ -731,30 +760,8 @@ export async function scanQrPass(input: {
         };
       }
     } else {
-      if (now.getTime() < schedule.windowStartUtc.getTime()) {
-        await logEvent({
-          verdictCode: "TOO_EARLY",
-          passId: pass.id,
-          studentId: pass.studentId,
-          mealDate: pass.mealDate,
-          mealType: pass.mealType,
-          gateName,
-        });
-        return {
-          result: {
-            verdict: "TOO_EARLY",
-            gateName,
-            planState: lifecycle.state,
-            message: `Too early. Meal starts at ${formatIstDateTime(schedule.windowStartUtc)}.`,
-            studentBase,
-            mealDate: pass.mealDate,
-            mealType: pass.mealType,
-          },
-          events: outboxEvents,
-        };
-      }
-
-      if (now.getTime() > schedule.windowEndUtc.getTime()) {
+      if (pass.mealDate < todayIst || now.getTime() > schedule.windowEndUtc.getTime()) {
+        const isWrongDate = pass.mealDate !== todayIst;
         await logEvent({
           verdictCode: "OUTSIDE_WINDOW",
           passId: pass.id,
@@ -768,7 +775,35 @@ export async function scanQrPass(input: {
             verdict: "OUTSIDE_WINDOW",
             gateName,
             planState: lifecycle.state,
-            message: `Outside meal window (ended at ${formatIstDateTime(schedule.windowEndUtc)}).`,
+            message: isWrongDate
+              ? `Pass is for ${pass.mealDate} (${pass.mealType}), outside today's serving window.`
+              : `Outside ${pass.mealType} meal window (ended at ${formatIstDateTime(schedule.windowEndUtc)}).`,
+            studentBase,
+            mealDate: pass.mealDate,
+            mealType: pass.mealType,
+          },
+          events: outboxEvents,
+        };
+      }
+
+      if (pass.mealDate > todayIst || now.getTime() < schedule.windowStartUtc.getTime()) {
+        const isFutureDate = pass.mealDate > todayIst;
+        await logEvent({
+          verdictCode: "TOO_EARLY",
+          passId: pass.id,
+          studentId: pass.studentId,
+          mealDate: pass.mealDate,
+          mealType: pass.mealType,
+          gateName,
+        });
+        return {
+          result: {
+            verdict: "TOO_EARLY",
+            gateName,
+            planState: lifecycle.state,
+            message: isFutureDate
+              ? `Too early. This pass is for ${pass.mealDate} (${pass.mealType}).`
+              : `Too early. ${pass.mealType} starts at ${formatIstDateTime(schedule.windowStartUtc)}.`,
             studentBase,
             mealDate: pass.mealDate,
             mealType: pass.mealType,
@@ -903,6 +938,7 @@ async function scanGuestPassInTx(
     gateName?: string | null;
   } | null,
   activeDemoMealOverride: MealType | undefined,
+  todayIst: string,
   now: Date
 ): Promise<ScanResult> {
   const rotationCheck = await verifyRotatingQrToken(
@@ -932,28 +968,44 @@ async function scanGuestPassInTx(
 
   const schedule = getEffectiveScheduleFromSetting(activeSetting, guest.mealDate, guest.mealType);
   if (activeDemoMealOverride) {
+    if (guest.mealDate !== todayIst) {
+      return {
+        verdict: guest.mealDate > todayIst ? "TOO_EARLY" : "OUTSIDE_WINDOW",
+        isGuest: true,
+        gateName: schedule.gateName,
+        mealDate: guest.mealDate,
+        mealType: guest.mealType,
+        message: `Guest pass is for ${guest.mealDate} (${guest.mealType}), not today (${todayIst}).`,
+      };
+    }
     if (guest.mealType !== activeDemoMealOverride) {
       return {
         verdict: "OUTSIDE_WINDOW",
         isGuest: true,
         gateName: schedule.gateName,
+        mealDate: guest.mealDate,
+        mealType: guest.mealType,
         message: `Demo meal time is set to ${activeDemoMealOverride}; guest pass is for ${guest.mealType}.`,
       };
     }
   } else {
-    if (now.getTime() < schedule.windowStartUtc.getTime()) {
+    if (guest.mealDate > todayIst || now.getTime() < schedule.windowStartUtc.getTime()) {
       return {
         verdict: "TOO_EARLY",
         isGuest: true,
         gateName: schedule.gateName,
+        mealDate: guest.mealDate,
+        mealType: guest.mealType,
         message: "Too early for guest meal window.",
       };
     }
-    if (now.getTime() > schedule.windowEndUtc.getTime()) {
+    if (guest.mealDate < todayIst || now.getTime() > schedule.windowEndUtc.getTime()) {
       return {
         verdict: "OUTSIDE_WINDOW",
         isGuest: true,
         gateName: schedule.gateName,
+        mealDate: guest.mealDate,
+        mealType: guest.mealType,
         message: "Guest meal window ended.",
       };
     }
@@ -965,18 +1017,34 @@ async function scanGuestPassInTx(
       verdict: "ALREADY_SERVED",
       isGuest: true,
       gateName: schedule.gateName,
+      mealDate: guest.mealDate,
+      mealType: guest.mealType,
       message: "Guest QR pass already served.",
     };
   }
 
   const remainingCodes = fresh.qrCodes.filter((c) => c !== passCode);
-  await tx.guest.update({
-    where: { id: fresh.id },
+  const guestUpd = await tx.guest.updateMany({
+    where: {
+      id: fresh.id,
+      servedCount: fresh.servedCount,
+      qrCodes: { has: passCode },
+    },
     data: {
       qrCodes: remainingCodes,
       servedCount: { increment: 1 },
     },
   });
+  if (guestUpd.count === 0) {
+    return {
+      verdict: "ALREADY_SERVED",
+      isGuest: true,
+      gateName: schedule.gateName,
+      mealDate: guest.mealDate,
+      mealType: guest.mealType,
+      message: "Guest QR pass already served.",
+    };
+  }
   await auditLogRepository.insert(
     {
       actorId: adminUserId,
@@ -1362,8 +1430,24 @@ export async function getScannerSummary(now: Date = new Date()): Promise<Scanner
   const passRate = total > 0 ? Math.round((verifiedCount / total) * 100) : null;
 
   const latest20 = visibleEvents.slice(0, 20);
+  const seenSuccessfulPassIds = new Set<string>();
+  const latestSuccessful20 = visibleEvents
+    .filter((ev) => {
+      if (ev.verdictCode !== "VALID") return false;
+      if (ev.passId) {
+        if (seenSuccessfulPassIds.has(ev.passId)) return false;
+        seenSuccessfulPassIds.add(ev.passId);
+      }
+      return true;
+    })
+    .slice(0, 20);
+
   const studentIds = Array.from(
-    new Set(latest20.map((e) => e.studentId).filter((id): id is string => Boolean(id)))
+    new Set(
+      [...latest20, ...latestSuccessful20]
+        .map((e) => e.studentId)
+        .filter((id): id is string => Boolean(id))
+    )
   );
   const profiles =
     studentIds.length > 0
@@ -1378,7 +1462,7 @@ export async function getScannerSummary(now: Date = new Date()): Promise<Scanner
       : [];
   const profileMap = new Map(profiles.map((p) => [p.id, p]));
 
-  const recentScans: RecentGateScanRow[] = latest20.map((event) => {
+  const mapScanEventRow = (event: (typeof visibleEvents)[number]): RecentGateScanRow => {
     const profile = event.studentId ? profileMap.get(event.studentId) : undefined;
     return {
       id: event.id,
@@ -1392,7 +1476,10 @@ export async function getScannerSummary(now: Date = new Date()): Promise<Scanner
       scannedAtIst: formatIstDateTime(event.createdAt),
       createdAtIso: event.createdAt.toISOString(),
     };
-  });
+  };
+
+  const recentScans: RecentGateScanRow[] = latest20.map(mapScanEventRow);
+  const successfulScans: RecentGateScanRow[] = latestSuccessful20.map(mapScanEventRow);
 
   return {
     gateName: setting?.gateName ?? "Dining Gate A",
@@ -1403,6 +1490,7 @@ export async function getScannerSummary(now: Date = new Date()): Promise<Scanner
     rejectedCount,
     passRate,
     recentScans,
+    successfulScans,
   };
 }
 

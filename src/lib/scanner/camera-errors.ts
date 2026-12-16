@@ -149,7 +149,11 @@ export function getCameraErrorDetails(error: unknown): FriendlyCameraError {
     };
   }
 
-  if (rawKind === "overconstrained" || errName === "OverconstrainedError") {
+  if (
+    rawKind === "overconstrained" ||
+    errName === "OverconstrainedError" ||
+    errName === "ConstraintNotSatisfiedError"
+  ) {
     return {
       kind: "overconstrained",
       title: "Selected camera unavailable",
@@ -168,6 +172,59 @@ export function getCameraErrorDetails(error: unknown): FriendlyCameraError {
     instructions: ["Retry starting the camera, or use Paste QR token / Manual Lookup below."],
     status: "blocked",
   };
+}
+
+export function isFatalCameraError(error: unknown): boolean {
+  const errObj =
+    typeof error === "object" && error !== null
+      ? (error as { kind?: unknown; name?: unknown; message?: unknown; cause?: unknown })
+      : null;
+  const rawKind = typeof errObj?.kind === "string" ? errObj.kind : "";
+  const causeObj =
+    typeof errObj?.cause === "object" && errObj.cause !== null
+      ? (errObj.cause as { name?: unknown; message?: unknown })
+      : null;
+  const errName = String(causeObj?.name ?? errObj?.name ?? "");
+  const errMessage = String(causeObj?.message ?? errObj?.message ?? "").toLowerCase();
+
+  if (
+    [
+      "permission-denied",
+      "no-camera",
+      "in-use",
+      "overconstrained",
+      "insecure-context",
+      "unsupported",
+      "security",
+      "aborted",
+    ].includes(rawKind)
+  ) {
+    return true;
+  }
+
+  if (
+    [
+      "NotAllowedError",
+      "PermissionDeniedError",
+      "SecurityError",
+      "NotFoundError",
+      "DevicesNotFoundError",
+      "NotReadableError",
+      "TrackStartError",
+      "OverconstrainedError",
+      "ConstraintNotSatisfiedError",
+      "AbortError",
+    ].includes(errName)
+  ) {
+    return true;
+  }
+
+  return (
+    errMessage.includes("permission") ||
+    errMessage.includes("secure context") ||
+    errMessage.includes("stream api") ||
+    errMessage.includes("timed out")
+  );
 }
 
 export function getCameraStatusBadge(status: ScannerCameraStatus): {

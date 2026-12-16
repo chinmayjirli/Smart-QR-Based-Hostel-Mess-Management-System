@@ -78,6 +78,20 @@ self.addEventListener("activate", (event) => {
       .then((names) =>
         Promise.all(names.filter((name) => !keep.has(name)).map((name) => caches.delete(name)))
       )
+      .then(async () => {
+        // Purge any non-immutable Next.js dev assets previously cached under STATIC_CACHE
+        const cache = await caches.open(STATIC_CACHE);
+        const requests = await cache.keys();
+        await Promise.all(
+          requests.map(async (req) => {
+            const res = await cache.match(req);
+            const cc = res?.headers.get("cache-control") || "";
+            if (cc.includes("no-store")) {
+              await cache.delete(req);
+            }
+          })
+        );
+      })
       .then(() => self.clients.claim())
   );
 });
@@ -149,16 +163,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 3. Versioned static application assets — safe cache-first + background refresh
+  // 3. Versioned static application assets — safe cache-first for immutable builds; bypass dev no-store assets
   if (isStaticAssetPath(url.pathname)) {
     event.respondWith(
       caches.open(STATIC_CACHE).then(async (cache) => {
         const cached = await cache.match(request);
         if (cached) {
-          return cached;
+          const cachedCc = cached.headers.get("cache-control") || "";
+          if (!cachedCc.includes("no-store")) {
+            return cached;
+          }
+          await cache.delete(request);
         }
         const netRes = await fetch(request);
-        if (netRes.ok) {
+        const netCc = netRes.headers.get("cache-control") || "";
+        if (netRes.ok && !netCc.includes("no-store")) {
           void cache.put(request, netRes.clone());
         }
         return netRes;

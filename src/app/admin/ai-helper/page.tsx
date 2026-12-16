@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType, RecommendationStatus } from "@prisma/client";
+import { Calculator, Scale, Utensils } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { MotionConfig } from "motion/react";
 import { AiOverviewPanel } from "@/components/admin/ai/ai-overview-panel";
@@ -19,6 +20,8 @@ import type {
 import { AdminShell } from "@/components/layout/admin-shell";
 import { toIstDateString } from "@/lib/time/ist";
 
+type WorkspaceTab = "recommendations" | "ingredients" | "waste";
+
 const EMPTY_COUNTS: RecommendationCountsDto = {
   total: 0,
   pending: 0,
@@ -28,11 +31,29 @@ const EMPTY_COUNTS: RecommendationCountsDto = {
   stale: 0,
 };
 
+function formatFriendlyAiError(rawMessage: string): string {
+  const lower = rawMessage.toLowerCase();
+  if (lower.includes("missing") || lower.includes("placeholder") || lower.includes("not configured")) {
+    return "No AI provider is active on the server yet. Please add a valid Gemini or NVIDIA server key to generate meal recommendations.";
+  }
+  if (lower.includes("timeout") || lower.includes("timed out")) {
+    return "The AI service took too long to respond. Please try again in a moment.";
+  }
+  if (lower.includes("rate limit") || lower.includes("quota") || lower.includes("429")) {
+    return "The AI provider rate limit was reached. Please wait briefly before trying again.";
+  }
+  if (lower.includes("unavailable") || lower.includes("both ai providers failed")) {
+    return "AI recommendation providers are temporarily unavailable. Please try again shortly.";
+  }
+  return rawMessage;
+}
+
 export default function AdminAiHelperPage() {
   const router = useRouter();
   const routerRef = useRef(router);
   routerRef.current = router;
 
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("recommendations");
   const [providerStatus, setProviderStatus] = useState<ProviderStatusDto | null>(null);
   const [recommendations, setRecommendations] = useState<AiRecommendationDto[]>([]);
   const [counts, setCounts] = useState<RecommendationCountsDto>(EMPTY_COUNTS);
@@ -50,7 +71,6 @@ export default function AdminAiHelperPage() {
   const [contextError, setContextError] = useState<string | null>(null);
 
   const [generating, setGenerating] = useState(false);
-  const [genError, setGenError] = useState<string | null>(null);
   const [latestGenerated, setLatestGenerated] = useState<AiRecommendationDto | null>(null);
 
   const [selectedDetail, setSelectedDetail] = useState<AiRecommendationDto | null>(null);
@@ -81,6 +101,13 @@ export default function AdminAiHelperPage() {
         if (statusRes.ok) {
           const stJson = (await statusRes.json()) as ProviderStatusDto;
           setProviderStatus(stJson);
+          if (!stJson.gemini.configured && !stJson.nvidia.configured) {
+            setProviderError(
+              "No AI provider is active right now. Add a server AI key in deployment settings to enable new recommendations."
+            );
+          } else {
+            setProviderError(null);
+          }
         }
         if (listRes.ok) {
           const listJson = (await listRes.json()) as {
@@ -91,7 +118,7 @@ export default function AdminAiHelperPage() {
           setCounts(listJson.counts ?? EMPTY_COUNTS);
         }
       } catch {
-        setProviderError("Failed to load AI provider status or recommendation queue.");
+        setProviderError("Unable to reach the AI status service. Please refresh to try again.");
       } finally {
         setOverviewLoading(false);
       }
@@ -132,7 +159,7 @@ export default function AdminAiHelperPage() {
         setSlotCalculation(calcJson);
       } else {
         const errJson = (await calcRes.json().catch(() => ({}))) as { error?: { message: string } };
-        setContextError(errJson.error?.message ?? "Failed to load authoritative meal calculations.");
+        setContextError(errJson.error?.message ?? "Failed to load meal ingredient calculations.");
       }
     } catch {
       setContextError("Network error while loading live menu and meal calculations.");
@@ -152,7 +179,6 @@ export default function AdminAiHelperPage() {
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
     setGenerating(true);
-    setGenError(null);
     setProviderError(null);
     setActionError(null);
     setActionSuccess(null);
@@ -174,9 +200,8 @@ export default function AdminAiHelperPage() {
       };
 
       if (!res.ok) {
-        const msg = json.error?.message ?? "Failed to generate AI recommendation.";
-        setGenError(msg);
-        setProviderError(msg);
+        const raw = json.error?.message ?? "Failed to generate recommendation.";
+        setProviderError(formatFriendlyAiError(raw));
         return;
       }
 
@@ -186,9 +211,7 @@ export default function AdminAiHelperPage() {
       }
       await loadOverviewAndQueue(statusFilter);
     } catch {
-      const msg = "Network error while generating recommendation.";
-      setGenError(msg);
-      setProviderError(msg);
+      setProviderError("Network error while generating recommendation. Please check your connection.");
     } finally {
       setGenerating(false);
     }
@@ -246,8 +269,8 @@ export default function AdminAiHelperPage() {
 
       setActionSuccess(
         decision === "APPROVE"
-          ? "Recommendation approved. Review menu preview and click Apply to Menu to publish daily override."
-          : "Recommendation rejected and archived in audit log."
+          ? "Recommendation approved. Click Apply to Menu when ready to publish the daily override."
+          : "Recommendation rejected."
       );
       if (json.recommendation && selectedDetail?.id === id) {
         setSelectedDetail(json.recommendation);
@@ -300,7 +323,7 @@ export default function AdminAiHelperPage() {
       const res = await fetch(`/api/admin/recipes/${encodeURIComponent(recipeId)}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reviewNote: "Verified from AI Ingredient Planning workspace" }),
+        body: JSON.stringify({ reviewNote: "Verified from AI Meal Planning workspace" }),
       });
       if (!res.ok) {
         const json = (await res.json().catch(() => ({}))) as { error?: { message: string } };
@@ -315,71 +338,114 @@ export default function AdminAiHelperPage() {
     }
   };
 
+  const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: "recommendations", label: "Meal Recommendations", icon: Utensils },
+    { id: "ingredients", label: "Ingredient Planning", icon: Calculator },
+    { id: "waste", label: "Food Waste Analytics", icon: Scale },
+  ];
+
   return (
     <AdminShell>
       <MotionConfig reducedMotion="user">
-        <div className="space-y-6">
+        <div className="space-y-4">
           <AiOverviewPanel
             providerStatus={providerStatus}
-            counts={counts}
-            recentRecommendations={recommendations}
             providerError={providerError}
             loading={overviewLoading}
             onRefresh={() => {
               void loadOverviewAndQueue(statusFilter);
               void loadSlotContext(mealDate, mealType);
             }}
-            onSelectRecommendation={(rec) => void handleInspectDetail(rec.id)}
           />
 
-          <MealRecommendationsPanel
-            mealDate={mealDate}
-            mealType={mealType}
-            targetDishToReplace={targetDishToReplace}
-            currentMeal={currentMeal}
-            slotCalculation={slotCalculation}
-            latestGenerated={latestGenerated}
-            generating={generating}
-            loadingContext={contextLoading}
-            error={genError}
-            onMealDateChange={(val) => {
-              setMealDate(val);
-              setTargetDishToReplace("");
-            }}
-            onMealTypeChange={(val) => {
-              setMealType(val);
-              setTargetDishToReplace("");
-            }}
-            onTargetDishChange={setTargetDishToReplace}
-            onGenerate={handleGenerate}
-            onInspectInReview={(rec) => void handleInspectDetail(rec.id)}
-          />
+          {/* Clean Section Tabs */}
+          <div
+            role="tablist"
+            aria-label="AI Planning Sections"
+            className="flex flex-wrap gap-2 border-b border-[#E8B89D]/80 pb-2"
+          >
+            {tabs.map((tab) => {
+              const Icon = tab.icon;
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={
+                    selected
+                      ? "inline-flex items-center gap-1.5 rounded-md bg-[#243447] px-3.5 py-2 text-xs font-semibold text-white shadow-sm"
+                      : "inline-flex items-center gap-1.5 rounded-md border border-[#E8B89D] bg-white px-3.5 py-2 text-xs font-medium text-[#243447] hover:bg-[#F3E8D5]/60"
+                  }
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
 
-          <ApprovalReviewPanel
-            recommendations={recommendations}
-            counts={counts}
-            statusFilter={statusFilter}
-            selectedDetail={selectedDetail}
-            detailLoading={detailLoading}
-            actionLoadingId={actionLoadingId}
-            actionError={actionError}
-            actionSuccess={actionSuccess}
-            onFilterChange={setStatusFilter}
-            onInspect={(id) => void handleInspectDetail(id)}
-            onReview={(id, decision, note) => void handleReview(id, decision, note)}
-            onApply={handleApply}
-            onCloseDetail={() => setSelectedDetail(null)}
-          />
+          {activeTab === "recommendations" && (
+            <div role="tabpanel" aria-label="Meal Recommendations" className="space-y-4">
+              <MealRecommendationsPanel
+                mealDate={mealDate}
+                mealType={mealType}
+                targetDishToReplace={targetDishToReplace}
+                currentMeal={currentMeal}
+                slotCalculation={slotCalculation}
+                latestGenerated={latestGenerated}
+                generating={generating}
+                loadingContext={contextLoading}
+                onMealDateChange={(val) => {
+                  setMealDate(val);
+                  setTargetDishToReplace("");
+                }}
+                onMealTypeChange={(val) => {
+                  setMealType(val);
+                  setTargetDishToReplace("");
+                }}
+                onTargetDishChange={setTargetDishToReplace}
+                onGenerate={handleGenerate}
+                onInspectInReview={(rec) => void handleInspectDetail(rec.id)}
+              />
 
-          <IngredientPlanningPanel
-            calculation={slotCalculation}
-            loading={contextLoading}
-            error={contextError}
-            onApproveRecipe={handleApproveRecipe}
-            approvingRecipeId={approvingRecipeId}
-          />
+              <ApprovalReviewPanel
+                recommendations={recommendations}
+                counts={counts}
+                statusFilter={statusFilter}
+                selectedDetail={selectedDetail}
+                detailLoading={detailLoading}
+                actionLoadingId={actionLoadingId}
+                actionError={actionError}
+                actionSuccess={actionSuccess}
+                onFilterChange={setStatusFilter}
+                onInspect={(id) => void handleInspectDetail(id)}
+                onReview={(id, decision, note) => void handleReview(id, decision, note)}
+                onApply={handleApply}
+                onCloseDetail={() => setSelectedDetail(null)}
+              />
+            </div>
+          )}
 
-          <FoodWastePanel />
+          {activeTab === "ingredients" && (
+            <div role="tabpanel" aria-label="Ingredient Planning">
+              <IngredientPlanningPanel
+                calculation={slotCalculation}
+                loading={contextLoading}
+                error={contextError}
+                onApproveRecipe={handleApproveRecipe}
+                approvingRecipeId={approvingRecipeId}
+              />
+            </div>
+          )}
+
+          {activeTab === "waste" && (
+            <div role="tabpanel" aria-label="Food Waste Analytics">
+              <FoodWastePanel />
+            </div>
+          )}
         </div>
       </MotionConfig>
     </AdminShell>

@@ -2,20 +2,11 @@
 
 import React, { useState } from "react";
 import { RecommendationStatus } from "@prisma/client";
-import {
-  AlertTriangle,
-  Check,
-  ClipboardCheck,
-  Eye,
-  X,
-} from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { MM_EASE } from "@/components/motion/student-motion";
+import { AlertTriangle, Check, ClipboardCheck, Eye, X } from "lucide-react";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import type { AiRecommendationDto, RecommendationCountsDto } from "./types";
 
 interface ApprovalReviewPanelProps {
@@ -64,13 +55,39 @@ export function ApprovalReviewPanel({
     key: "ALL" | RecommendationStatus;
     label: string;
     count: number;
+    testId?: string;
   }> = [
     { key: "ALL", label: "All", count: counts.total },
-    { key: RecommendationStatus.PENDING, label: "Pending", count: counts.pending },
-    { key: RecommendationStatus.APPROVED, label: "Approved", count: counts.approved },
-    { key: RecommendationStatus.APPLIED, label: "Applied", count: counts.applied },
-    { key: RecommendationStatus.REJECTED, label: "Rejected", count: counts.rejected },
-    { key: RecommendationStatus.STALE, label: "Stale", count: counts.stale },
+    {
+      key: RecommendationStatus.PENDING,
+      label: "Pending",
+      count: counts.pending,
+      testId: "ai-count-pending",
+    },
+    {
+      key: RecommendationStatus.APPROVED,
+      label: "Approved",
+      count: counts.approved,
+      testId: "ai-count-approved",
+    },
+    {
+      key: RecommendationStatus.APPLIED,
+      label: "Applied",
+      count: counts.applied,
+      testId: "ai-count-applied",
+    },
+    {
+      key: RecommendationStatus.REJECTED,
+      label: "Rejected",
+      count: counts.rejected,
+      testId: "ai-count-rejected",
+    },
+    {
+      key: RecommendationStatus.STALE,
+      label: "Stale",
+      count: counts.stale,
+      testId: "ai-count-stale",
+    },
   ];
 
   const handleConfirmApply = async () => {
@@ -81,26 +98,23 @@ export function ApprovalReviewPanel({
   };
 
   return (
-    <motion.section
+    <section
       aria-label="Approval Review"
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.22, ease: MM_EASE }}
       className="rounded-lg border border-[#E8B89D] bg-white p-4 shadow-sm space-y-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8B89D]/60 pb-3">
-        <div>
-          <h2 className="font-headline text-lg font-bold text-[#243447] flex items-center gap-2">
-            <ClipboardCheck className="h-4 w-4 text-[#A61E36]" aria-hidden="true" />
-            Recommendation Review &amp; Approval Queue
+        <div className="flex items-center gap-2">
+          <ClipboardCheck className="h-4 w-4 text-[#A61E36]" aria-hidden="true" />
+          <h2 className="font-headline text-base font-bold text-[#243447]">
+            Recommendation Approvals
           </h2>
-          <p className="text-xs text-[#243447]/75">
-            Approving records human sign-off only. Updating the daily menu requires explicit confirmation
-            via Apply to Menu.
-          </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter recommendations by status">
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="group"
+          aria-label="Filter recommendations by status"
+        >
           {filterButtons.map((btn) => (
             <button
               key={btn.key}
@@ -108,11 +122,15 @@ export function ApprovalReviewPanel({
               onClick={() => onFilterChange(btn.key)}
               className={
                 statusFilter === btn.key
-                  ? "rounded-full bg-[#A61E36] px-3 py-1 text-xs font-semibold text-white shadow-sm transition"
-                  : "rounded-full border border-[#E8B89D] bg-[#F3E8D5]/60 px-3 py-1 text-xs font-semibold text-[#243447] transition hover:bg-[#F3E8D5]"
+                  ? "rounded-md bg-[#A61E36] px-2.5 py-1 text-xs font-semibold text-white transition"
+                  : "rounded-md border border-[#E8B89D] bg-[#F3E8D5]/45 px-2.5 py-1 text-xs font-medium text-[#243447] transition hover:bg-[#F3E8D5]"
               }
             >
-              {btn.label} ({btn.count})
+              {btn.label} (
+              <span data-testid={btn.testId} className="tabular-nums">
+                {btn.count}
+              </span>
+              )
             </button>
           ))}
         </div>
@@ -121,259 +139,263 @@ export function ApprovalReviewPanel({
       {actionError && <Alert variant="destructive">{actionError}</Alert>}
       {actionSuccess && <Alert variant="success">{actionSuccess}</Alert>}
 
-      {/* Detail Inspection Drawer */}
-      <AnimatePresence>
-        {(selectedDetail || detailLoading) && (
-          <motion.div
-            data-testid="recommendation-detail-panel"
-            initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.18, ease: MM_EASE }}
-            className="rounded-lg border-2 border-[#243447] bg-[#F3E8D5]/35 p-4 space-y-3"
-          >
-            {detailLoading && !selectedDetail ? (
-              <p className="text-xs text-[#243447]">Loading recommendation details and checking freshness...</p>
-            ) : (
-              selectedDetail && (
-                <>
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A61E36]">
-                        Recommendation Detail · {selectedDetail.mealDate} · {selectedDetail.mealType}
-                      </p>
-                      <h3 className="font-headline text-base font-bold text-[#243447]">
-                        Suggested: {selectedDetail.suggestedDish}
-                        {selectedDetail.targetDishToReplace
-                          ? ` (Replaces ${selectedDetail.targetDishToReplace})`
-                          : ""}
-                      </h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={statusBadgeVariant(selectedDetail.status)}>
-                        {selectedDetail.status}
-                      </Badge>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={onCloseDetail}
-                        className="h-7 px-2 text-xs text-[#243447]"
-                      >
-                        Close
-                      </Button>
-                    </div>
-                  </div>
-
-                  {(selectedDetail.status === RecommendationStatus.STALE ||
-                    selectedDetail.isCurrentlyStale) && (
-                    <Alert variant="warning" data-testid="stale-recommendation-warning">
-                      <div className="flex items-start gap-2">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        <div>
-                          <p className="font-semibold">Stale Recommendation Warning</p>
-                          <p className="text-xs">
-                            {selectedDetail.staleReason ??
-                              "Menu items, meal closure status, count, or recipe version changed since generation. Generate a fresh recommendation before applying."}
-                          </p>
-                        </div>
-                      </div>
-                    </Alert>
-                  )}
-
-                  <div className="grid gap-3 md:grid-cols-2">
-                    <div className="rounded-md border border-[#E8B89D] bg-white p-3 space-y-2 text-xs text-[#243447]">
-                      <p>
-                        <strong>AI Explanation:</strong> {selectedDetail.reasoning}
-                      </p>
-                      <p>
-                        <strong>Current Dishes:</strong>{" "}
-                        {selectedDetail.currentDishes.join(", ") || "None"}
-                      </p>
-                      <p>
-                        <strong>Proposed Menu After Apply:</strong>{" "}
-                        {selectedDetail.proposedDishes.join(", ")}
-                      </p>
-                      <p>
-                        <strong>Alternative Dishes:</strong>{" "}
-                        {selectedDetail.alternativeDishes.join(", ")}
-                      </p>
-                      {selectedDetail.missingDataNotes && (
-                        <p className="text-light-warning">
-                          <strong>Missing Data Notes:</strong> {selectedDetail.missingDataNotes}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="rounded-md border border-[#E8B89D] bg-white p-3 space-y-2 text-xs text-[#243447]">
-                      <div className="flex flex-wrap gap-1.5">
-                        <Badge variant="outline">
-                          Recipe: {selectedDetail.recipeAvailability}
-                          {selectedDetail.recipeVersion ? ` (v${selectedDetail.recipeVersion})` : ""}
-                        </Badge>
-                        <Badge variant="secondary">
-                          Meal Count Used: {selectedDetail.mealCountUsed}
-                        </Badge>
-                        <Badge variant="outline">
-                          {selectedDetail.provider} · {selectedDetail.model}
-                        </Badge>
-                      </div>
-                      {selectedDetail.ingredientSummaryJson ? (
-                        <div className="overflow-x-auto pt-1">
-                          <table className="w-full text-left text-xs">
-                            <thead>
-                              <tr className="border-b border-[#E8B89D]/60 text-[11px] text-[#243447]/70">
-                                <th className="py-1">Ingredient</th>
-                                <th className="py-1">Per Serving</th>
-                                <th className="py-1 text-right">Total</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {selectedDetail.ingredientSummaryJson.ingredients.map((ing) => (
-                                <tr
-                                  key={ing.normalizedName}
-                                  className="border-b border-[#E8B89D]/30 last:border-0"
-                                >
-                                  <td className="py-1 font-medium">{ing.name}</td>
-                                  <td className="py-1 font-mono">
-                                    {ing.quantityPerServing} {ing.perServingUnit}
-                                  </td>
-                                  <td className="py-1 text-right font-mono font-semibold">
-                                    {ing.displayTotal}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      ) : (
-                        <p className="rounded bg-[#F3E8D5]/60 p-2 text-xs text-light-warning">
-                          Deterministic ingredient quantities are unavailable until this recipe is
-                          admin-approved.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Queue List */}
-      {recommendations.length === 0 ? (
-        <p className="rounded-md border border-[#E8B89D]/70 bg-[#F3E8D5]/45 px-4 py-8 text-center text-sm text-[#243447]/80">
-          No recommendations match this filter.
-        </p>
-      ) : (
-        <div className="grid gap-3">
-          {recommendations.map((rec) => {
-            const busy = actionLoadingId === rec.id;
-            const isStale = rec.status === RecommendationStatus.STALE || rec.isCurrentlyStale;
-            return (
-              <div
-                key={rec.id}
-                data-testid={`recommendation-card-${rec.id}`}
-                className="rounded-lg border border-[#E8B89D] bg-[#F3E8D5]/25 p-4 space-y-3 transition-shadow hover:shadow-sm"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-headline text-base font-bold text-[#243447]">
-                        {rec.suggestedDish}
-                      </span>
-                      <Badge variant={statusBadgeVariant(rec.status)}>{rec.status}</Badge>
-                      {isStale && rec.status !== RecommendationStatus.STALE && (
-                        <Badge variant="warning">Context Changed (Stale)</Badge>
-                      )}
-                      <Badge
-                        variant={rec.recipeAvailability === "APPROVED" ? "success" : "warning"}
-                      >
-                        Recipe: {rec.recipeAvailability}
-                        {rec.recipeVersion ? ` v${rec.recipeVersion}` : ""}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-[#243447]/80">
-                      {rec.mealDate} · {rec.mealType} · Count: <strong>{rec.mealCountUsed}</strong>{" "}
-                      · Current: {rec.currentDishes.join(", ") || "None"}
+      {/* Detail Inspection Panel */}
+      {(selectedDetail || detailLoading) && (
+        <div
+          data-testid="recommendation-detail-panel"
+          className="rounded-md border border-[#243447]/35 bg-[#F3E8D5]/30 p-4 space-y-3"
+        >
+          {detailLoading && !selectedDetail ? (
+            <p className="text-xs text-[#243447]">Loading recommendation details...</p>
+          ) : (
+            selectedDetail && (
+              <>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-[#A61E36]">
+                      Recommendation Detail · {selectedDetail.mealDate} · {selectedDetail.mealType}
                     </p>
-                    <p className="text-xs text-[#243447]">{rec.reasoning}</p>
+                    <h3 className="font-headline text-base font-bold text-[#243447]">
+                      {selectedDetail.suggestedDish}
+                      {selectedDetail.targetDishToReplace
+                        ? ` (Replaces ${selectedDetail.targetDishToReplace})`
+                        : ""}
+                    </h3>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge variant={statusBadgeVariant(selectedDetail.status)}>
+                      {selectedDetail.status}
+                    </Badge>
                     <Button
                       type="button"
                       size="sm"
-                      variant="outline"
-                      onClick={() => onInspect(rec.id)}
-                      className="border-[#E8B89D] bg-white text-[#243447]"
+                      variant="ghost"
+                      onClick={onCloseDetail}
+                      className="h-7 px-2 text-xs text-[#243447]"
                     >
-                      <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                      Details
+                      Close
                     </Button>
-
-                    {rec.status === RecommendationStatus.PENDING && (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busy || Boolean(isStale)}
-                          onClick={() => onReview(rec.id, "APPROVE", reviewNotesById[rec.id])}
-                          className="bg-[#243447] text-white hover:bg-[#1a2634]"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                          Approve
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="destructive"
-                          disabled={busy}
-                          onClick={() => onReview(rec.id, "REJECT", reviewNotesById[rec.id])}
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          Reject
-                        </Button>
-                      </>
-                    )}
-
-                    {rec.status === RecommendationStatus.APPROVED && !isStale && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setApplyConfirmTarget(rec)}
-                        className="bg-[#A61E36] text-white hover:bg-[#8E182D]"
-                      >
-                        Apply to Menu
-                      </Button>
-                    )}
                   </div>
                 </div>
 
-                {rec.status === RecommendationStatus.PENDING && (
-                  <div className="flex flex-wrap items-center gap-2 border-t border-[#E8B89D]/50 pt-2">
-                    <Label
-                      htmlFor={`review-note-${rec.id}`}
-                      className="text-[11px] font-semibold text-[#243447]/80"
-                    >
-                      Review note (optional):
-                    </Label>
-                    <Input
-                      id={`review-note-${rec.id}`}
-                      value={reviewNotesById[rec.id] ?? ""}
-                      onChange={(e) =>
-                        setReviewNotesById((prev) => ({ ...prev, [rec.id]: e.target.value }))
-                      }
-                      placeholder="Add verification or rejection reason..."
-                      className="h-8 max-w-md border-[#E8B89D] bg-white text-xs"
-                    />
-                  </div>
+                {(selectedDetail.status === RecommendationStatus.STALE ||
+                  selectedDetail.isCurrentlyStale) && (
+                  <Alert variant="warning" data-testid="stale-recommendation-warning">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                      <div>
+                        <p className="font-semibold">Stale Recommendation</p>
+                        <p className="text-xs">
+                          {selectedDetail.staleReason ??
+                            "Menu items, closure status, meal count, or recipe changed since generation. Generate a fresh recommendation before applying."}
+                        </p>
+                      </div>
+                    </div>
+                  </Alert>
                 )}
-              </div>
-            );
-          })}
+
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="rounded-md border border-[#E8B89D]/80 bg-white p-3 space-y-1.5 text-xs text-[#243447]">
+                    <p>
+                      <strong>Explanation:</strong> {selectedDetail.reasoning}
+                    </p>
+                    <p>
+                      <strong>Current Menu:</strong>{" "}
+                      {selectedDetail.currentDishes.join(", ") || "None"}
+                    </p>
+                    <p>
+                      <strong>After Apply:</strong> {selectedDetail.proposedDishes.join(", ")}
+                    </p>
+                    <p>
+                      <strong>Alternatives:</strong>{" "}
+                      {selectedDetail.alternativeDishes.join(", ")}
+                    </p>
+                    {selectedDetail.missingDataNotes && (
+                      <p className="text-light-warning">
+                        <strong>Note:</strong> {selectedDetail.missingDataNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-md border border-[#E8B89D]/80 bg-white p-3 space-y-2 text-xs text-[#243447]">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Badge variant="outline">
+                        Recipe: {selectedDetail.recipeAvailability}
+                        {selectedDetail.recipeVersion ? ` (v${selectedDetail.recipeVersion})` : ""}
+                      </Badge>
+                      <Badge variant="secondary">Count: {selectedDetail.mealCountUsed}</Badge>
+                      <Badge variant="outline">
+                        {selectedDetail.provider} · {selectedDetail.model}
+                      </Badge>
+                    </div>
+                    {selectedDetail.ingredientSummaryJson ? (
+                      <div className="overflow-x-auto pt-1">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-[#E8B89D]/60 text-[11px] text-[#243447]/70">
+                              <th className="py-1">Ingredient</th>
+                              <th className="py-1">Per Serving</th>
+                              <th className="py-1 text-right">Total</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {selectedDetail.ingredientSummaryJson.ingredients.map((ing) => (
+                              <tr
+                                key={ing.normalizedName}
+                                className="border-b border-[#E8B89D]/30 last:border-0"
+                              >
+                                <td className="py-1 font-medium">{ing.name}</td>
+                                <td className="py-1 font-mono">
+                                  {ing.quantityPerServing} {ing.perServingUnit}
+                                </td>
+                                <td className="py-1 text-right font-mono font-semibold">
+                                  {ing.displayTotal}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ) : (
+                      <p className="rounded bg-[#F3E8D5]/55 p-2 text-xs text-light-warning">
+                        Ingredient quantities will be calculated once the recipe is approved.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Clean Approvals Table */}
+      {recommendations.length === 0 ? (
+        <p className="rounded-md border border-[#E8B89D]/60 bg-[#F3E8D5]/30 px-4 py-6 text-center text-xs text-[#243447]/80">
+          No recommendations match this filter.
+        </p>
+      ) : (
+        <div className="overflow-x-auto rounded-md border border-[#E8B89D]/80">
+          <table className="w-full min-w-[680px] text-left text-xs text-[#243447]">
+            <thead className="border-b border-[#E8B89D]/80 bg-[#F3E8D5]/55 text-[11px] font-semibold uppercase tracking-wide text-[#243447]/80">
+              <tr>
+                <th className="px-3 py-2.5">Recommended Dish</th>
+                <th className="px-3 py-2.5">Meal Date &amp; Type</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E8B89D]/50 bg-white">
+              {recommendations.map((rec) => {
+                const busy = actionLoadingId === rec.id;
+                const isStale = rec.status === RecommendationStatus.STALE || rec.isCurrentlyStale;
+                return (
+                  <tr
+                    key={rec.id}
+                    data-testid={`recommendation-card-${rec.id}`}
+                    className="hover:bg-[#F3E8D5]/20"
+                  >
+                    <td className="px-3 py-3 align-top">
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-[#243447]">{rec.suggestedDish}</p>
+                        {rec.targetDishToReplace && (
+                          <p className="text-[11px] text-[#243447]/70">
+                            Replaces: {rec.targetDishToReplace}
+                          </p>
+                        )}
+                        <p className="line-clamp-2 max-w-md text-[11px] text-[#243447]/75">
+                          {rec.reasoning}
+                        </p>
+                        {rec.status === RecommendationStatus.PENDING && (
+                          <Input
+                            aria-label={`Review note for ${rec.suggestedDish}`}
+                            value={reviewNotesById[rec.id] ?? ""}
+                            onChange={(e) =>
+                              setReviewNotesById((prev) => ({
+                                ...prev,
+                                [rec.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Optional review note..."
+                            className="mt-1.5 h-7 max-w-xs border-[#E8B89D] bg-white text-[11px]"
+                          />
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3 align-top whitespace-nowrap">
+                      <p className="font-mono font-medium text-[#243447]">{rec.mealDate}</p>
+                      <p className="text-[11px] text-[#243447]/75">
+                        {rec.mealType} · Count {rec.mealCountUsed}
+                      </p>
+                    </td>
+
+                    <td className="px-3 py-3 align-top">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant={statusBadgeVariant(rec.status)}>{rec.status}</Badge>
+                        {isStale && rec.status !== RecommendationStatus.STALE && (
+                          <Badge variant="warning">Stale</Badge>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3 align-top text-right">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onInspect(rec.id)}
+                          className="h-8 border-[#E8B89D] bg-white px-2.5 text-xs text-[#243447]"
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          Details
+                        </Button>
+
+                        {rec.status === RecommendationStatus.PENDING && (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={busy || Boolean(isStale)}
+                              onClick={() => onReview(rec.id, "APPROVE", reviewNotesById[rec.id])}
+                              className="h-8 bg-[#243447] px-2.5 text-xs text-white hover:bg-[#1a2634]"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              Approve
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              disabled={busy}
+                              onClick={() => onReview(rec.id, "REJECT", reviewNotesById[rec.id])}
+                              className="h-8 px-2.5 text-xs"
+                            >
+                              <X className="h-3.5 w-3.5" aria-hidden="true" />
+                              Reject
+                            </Button>
+                          </>
+                        )}
+
+                        {rec.status === RecommendationStatus.APPROVED && !isStale && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => setApplyConfirmTarget(rec)}
+                            className="h-8 bg-[#A61E36] px-2.5 text-xs text-white hover:bg-[#8E182D]"
+                          >
+                            Apply to Menu
+                          </Button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -403,7 +425,7 @@ export function ApprovalReviewPanel({
                 <strong>After:</strong> {applyConfirmTarget.proposedDishes.join(", ")}
               </p>
               <p className="pt-1 text-[11px] text-[#243447]/80">
-                This writes a daily override only and preserves the finalized 14-day MenuCycle intact.
+                Updates this date&apos;s daily override while preserving the 14-day cycle.
               </p>
             </div>
             <div className="flex justify-end gap-2">
@@ -425,6 +447,6 @@ export function ApprovalReviewPanel({
           </div>
         </div>
       )}
-    </motion.section>
+    </section>
   );
 }

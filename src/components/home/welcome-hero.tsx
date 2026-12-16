@@ -156,6 +156,8 @@ export function WelcomeHero({
         aria-hidden="true"
       >
         <svg
+          width="112"
+          height="112"
           className="mm-float-a absolute -top-4 right-2 w-28 h-28 lg:top-16 lg:right-8 lg:w-36 lg:h-36 text-light-primary opacity-[0.14]"
           viewBox="0 0 120 120"
           fill="none"
@@ -197,6 +199,8 @@ export function WelcomeHero({
           />
         </svg>
         <svg
+          width="128"
+          height="128"
           className="mm-float-b absolute bottom-20 -left-6 w-32 h-32 lg:bottom-10 lg:left-8 lg:w-40 lg:h-40 text-charcoal opacity-[0.09]"
           viewBox="0 0 120 120"
           fill="none"

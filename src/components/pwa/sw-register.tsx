@@ -18,6 +18,18 @@ export function PwaServiceWorkerRegister() {
 
     let registration: ServiceWorkerRegistration | undefined;
 
+    if (process.env.NODE_ENV !== "production") {
+      // Prevent stale unhashed Next.js dev chunks/CSS in Cache Storage from breaking local dev
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .catch(() => undefined);
+      if ("caches" in window) {
+        void caches.delete("messmate-static-v1").catch(() => undefined);
+      }
+      return;
+    }
+
     const registerSw = async () => {
       try {
         registration = await navigator.serviceWorker.register("/sw.js", {

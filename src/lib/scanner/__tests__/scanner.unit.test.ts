@@ -8,6 +8,7 @@ import {
   DUPLICATE_SCAN_WINDOW_MS,
   getCameraErrorDetails,
   getCameraStatusBadge,
+  isFatalCameraError,
   normalizeScannedToken,
   shouldIgnoreDuplicateScan,
 } from "@/lib/scanner/camera-errors";
@@ -111,8 +112,19 @@ describe("camera error mapping & status badges", () => {
     expect(getCameraErrorDetails({ name: "NotFoundError" }).status).toBe("no-camera");
     expect(getCameraErrorDetails({ name: "NotReadableError" }).kind).toBe("in-use");
     expect(getCameraErrorDetails({ name: "OverconstrainedError" }).kind).toBe("overconstrained");
+    expect(getCameraErrorDetails({ name: "ConstraintNotSatisfiedError" }).kind).toBe(
+      "overconstrained"
+    );
     expect(getCameraErrorDetails({ kind: "insecure-context" }).kind).toBe("insecure-context");
     expect(getCameraErrorDetails({ kind: "unsupported" }).kind).toBe("unsupported");
+  });
+
+  it("distinguishes fatal hardware/permission camera errors from transient decode glitches", () => {
+    expect(isFatalCameraError({ name: "NotAllowedError" })).toBe(true);
+    expect(isFatalCameraError({ name: "NotFoundError" })).toBe(true);
+    expect(isFatalCameraError({ name: "NotReadableError" })).toBe(true);
+    expect(isFatalCameraError({ kind: "permission-denied" })).toBe(true);
+    expect(isFatalCameraError(new Error("Corrupt frame buffer"))).toBe(false);
   });
 
   it("exposes truthful camera status badge metadata", () => {

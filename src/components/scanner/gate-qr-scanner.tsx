@@ -62,6 +62,21 @@ export function GateQrScanner({
   const [activeCameraLabel, setActiveCameraLabel] = useState<string>("");
   const lastDecodedRef = useRef<{ token: string; ts: number }>({ token: "", ts: 0 });
   const hiddenTimerRef = useRef<number | null>(null);
+  const activeRef = useRef(active);
+  const pausedRef = useRef(paused);
+  const onStopRequestedRef = useRef(onStopRequested);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
+    onStopRequestedRef.current = onStopRequested;
+  }, [onStopRequested]);
 
   useEffect(() => {
     try {
@@ -74,36 +89,40 @@ export function GateQrScanner({
     }
   }, []);
 
+  const syncEnumeratedDevices = useCallback(async () => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
+      return;
+    }
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const cameras = list
+        .filter((d) => d.kind === "videoinput")
+        .map((d, idx) => ({
+          deviceId: d.deviceId,
+          label: d.label || `Camera ${idx + 1}`,
+        }));
+      setDevices(cameras);
+    } catch {
+      // Ignore enumerate errors before permission.
+    }
+  }, []);
+
   // Populate initial device list (labels appear once camera permission is granted)
   useEffect(() => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.enumerateDevices) {
       return;
     }
-    let mounted = true;
-    const syncDevices = async () => {
-      try {
-        const list = await navigator.mediaDevices.enumerateDevices();
-        if (!mounted) return;
-        const cameras = list
-          .filter((d) => d.kind === "videoinput")
-          .map((d, idx) => ({
-            deviceId: d.deviceId,
-            label: d.label || `Camera ${idx + 1}`,
-          }));
-        setDevices(cameras);
-      } catch {
-        // Ignore enumerate errors before permission.
-      }
+    void syncEnumeratedDevices();
+    const onDeviceChange = () => {
+      void syncEnumeratedDevices();
     };
-    void syncDevices();
-    navigator.mediaDevices.addEventListener?.("devicechange", syncDevices);
+    navigator.mediaDevices.addEventListener?.("devicechange", onDeviceChange);
     return () => {
-      mounted = false;
-      navigator.mediaDevices.removeEventListener?.("devicechange", syncDevices);
+      navigator.mediaDevices.removeEventListener?.("devicechange", onDeviceChange);
     };
-  }, [active]);
+  }, [active, syncEnumeratedDevices]);
 
-  // Always release the camera on unmount or route change away from scanner
+  // Always release the camera on route change away from scanner or unmount
   useEffect(() => {
     if (pathname !== "/admin/scanner" && active) {
       onStopRequested();
@@ -114,6 +133,9 @@ export function GateQrScanner({
     return () => {
       if (hiddenTimerRef.current !== null) {
         window.clearTimeout(hiddenTimerRef.current);
+      }
+      if (activeRef.current) {
+        onStopRequestedRef.current();
       }
     };
   }, []);
@@ -156,6 +178,7 @@ export function GateQrScanner({
   }, [active, onStopRequested]);
 
   const handleStartClick = useCallback(() => {
+    if (activeRef.current) return;
     if (typeof window !== "undefined" && !window.isSecureContext) {
       onCameraError(getCameraErrorDetails({ kind: "insecure-context" }));
       return;
@@ -180,6 +203,16 @@ export function GateQrScanner({
     }
   }, []);
 
+  const handleSwitchCamera = useCallback(() => {
+    if (devices.length < 2) return;
+    const currentIndex = devices.findIndex((d) => d.deviceId === selectedDeviceId);
+    const nextIndex = currentIndex >= 0 ? (currentIndex + 1) % devices.length : 0;
+    const next = devices[nextIndex];
+    if (next) {
+      handleDeviceChange(next.deviceId);
+    }
+  }, [devices, selectedDeviceId, handleDeviceChange]);
+
   const handleLibraryError = useCallback(
     (rawError: unknown) => {
       const friendly = getCameraErrorDetails(rawError);
@@ -195,13 +228,15 @@ export function GateQrScanner({
   const handleCameraReady = useCallback(
     (label: string) => {
       setActiveCameraLabel(label);
+      void syncEnumeratedDevices();
       onCameraReady(label);
     },
-    [onCameraReady]
+    [onCameraReady, syncEnumeratedDevices]
   );
 
   const handleDecoded = useCallback(
     (rawToken: string) => {
+      if (pausedRef.current) return;
       const now = Date.now();
       if (
         shouldIgnoreDuplicateScan(
@@ -242,15 +277,20 @@ export function GateQrScanner({
             aria-label="Select camera device"
             value={selectedDeviceId}
             onChange={(e) => handleDeviceChange(e.target.value)}
-            className="h-9 max-w-[240px] truncate rounded-md border border-light-outline-variant bg-light-surface px-2.5 text-xs text-light-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary"
+            className="h-9 max-w-[240px] truncate rounded-md border border-light-outline-variant bg-white px-2.5 text-xs text-[#243447] focus:outline-none focus:ring-2 focus:ring-[#A61E36]"
           >
-            <option value="">Default Webcam</option>
+            <option value="">Default Camera (Auto / Rear)</option>
             {devices.map((device) => (
               <option key={device.deviceId} value={device.deviceId}>
                 {device.label}
               </option>
             ))}
           </select>
+          {devices.length > 1 && (
+            <Button type="button" size="sm" variant="outline" onClick={handleSwitchCamera}>
+              Switch Camera
+            </Button>
+          )}
         </div>
 
         {active && paused && (
@@ -282,7 +322,7 @@ export function GateQrScanner({
       {/* Gate Viewfinder */}
       {active ? (
         <div
-          className="relative aspect-[4/3] max-h-80 w-full overflow-hidden rounded-md border border-light-outline-variant bg-charcoal"
+          className="relative aspect-[4/3] max-h-[380px] min-h-[260px] w-full overflow-hidden rounded-md border border-[#243447]/20 bg-[#243447]"
           data-camera-status={status}
         >
           <DynamicYudielScannerView
@@ -294,68 +334,45 @@ export function GateQrScanner({
             onCameraReady={handleCameraReady}
           />
 
-          {/* Top viewfinder telemetry chips */}
+          {/* Top viewfinder telemetry */}
           <div className="pointer-events-none absolute inset-x-3 top-3 z-10 flex items-center justify-between gap-2 text-xs">
-            <span className="truncate max-w-[60%] rounded bg-black/70 px-2.5 py-1 font-label text-white backdrop-blur-sm">
+            <span className="truncate max-w-[60%] rounded bg-[#243447]/85 px-2.5 py-1 font-label text-white">
               {activeCameraLabel ||
                 (status === "starting" ? "Starting camera..." : "Camera Active")}
             </span>
-            <span className="rounded bg-black/70 px-2.5 py-1 font-mono text-white/90 backdrop-blur-sm">
+            <span className="rounded bg-[#243447]/85 px-2.5 py-1 font-mono text-white">
               {gateName}
             </span>
           </div>
 
-          {/* Corner Viewfinder Brackets + Scan Line / Outcome Overlay */}
+          {/* Clean Scanning Frame Corners */}
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-            <div className="relative flex h-44 w-44 items-center justify-center">
+            <div className="relative flex h-48 w-48 items-center justify-center">
               <span
-                className={`absolute left-0 top-0 h-6 w-6 rounded-tl-sm border-l-2 border-t-2 ${bracketColorClass}`}
+                className={`absolute left-0 top-0 h-7 w-7 rounded-tl-sm border-l-2 border-t-2 ${bracketColorClass}`}
               />
               <span
-                className={`absolute right-0 top-0 h-6 w-6 rounded-tr-sm border-r-2 border-t-2 ${bracketColorClass}`}
+                className={`absolute right-0 top-0 h-7 w-7 rounded-tr-sm border-r-2 border-t-2 ${bracketColorClass}`}
               />
               <span
-                className={`absolute bottom-0 left-0 h-6 w-6 rounded-bl-sm border-b-2 border-l-2 ${bracketColorClass}`}
+                className={`absolute bottom-0 left-0 h-7 w-7 rounded-bl-sm border-b-2 border-l-2 ${bracketColorClass}`}
               />
               <span
-                className={`absolute bottom-0 right-0 h-6 w-6 rounded-br-sm border-b-2 border-r-2 ${bracketColorClass}`}
+                className={`absolute bottom-0 right-0 h-7 w-7 rounded-br-sm border-b-2 border-r-2 ${bracketColorClass}`}
               />
-
-              {!paused && (
-                <div className="mm-scan-beam absolute inset-x-3 top-1 h-0.5 rounded-full bg-light-primary-container" />
-              )}
 
               {paused && pauseOutcome && (
                 <div
-                  className={`flex flex-col items-center justify-center gap-1 rounded-md px-3 py-2 text-center shadow-sm motion-safe:animate-pulse motion-reduce:animate-none ${
+                  className={`flex flex-col items-center justify-center gap-1 rounded-md px-3 py-2 text-center shadow-sm ${
                     pauseOutcome.valid ? "bg-light-success text-white" : "bg-light-error text-white"
                   }`}
                 >
-                  {pauseOutcome.valid ? (
-                    <svg
-                      className="h-7 w-7"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2.5}
-                      aria-hidden="true"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  ) : (
-                    <svg
-                      className="h-7 w-7"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={2.5}
-                      aria-hidden="true"
-                    >
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  )}
-                  <span className="font-mono text-[11px] font-bold tracking-wide">
-                    {pauseOutcome.valid ? "APPROVED" : pauseOutcome.verdict}
+                  <span className="font-mono text-xs font-bold tracking-wide">
+                    {pauseOutcome.valid
+                      ? "VALID"
+                      : pauseOutcome.verdict === "ALREADY_SERVED"
+                        ? "ALREADY USED"
+                        : "INVALID"}
                   </span>
                 </div>
               )}
@@ -364,25 +381,24 @@ export function GateQrScanner({
         </div>
       ) : (
         <div
-          className="relative flex min-h-60 flex-col items-center justify-center gap-4 overflow-hidden rounded-md bg-charcoal p-gutter-lg text-white"
+          className="relative flex min-h-[260px] flex-col items-center justify-center gap-4 overflow-hidden rounded-md bg-[#243447] p-gutter-lg text-white"
           data-camera-status={status}
         >
           <div className="flex w-full items-center justify-between text-xs">
-            <span className="rounded bg-light-secondary px-2.5 py-1 font-label text-light-on-secondary">
-              {devices.length > 0 ? `${devices.length} Camera(s) Detected` : "Camera Off"}
+            <span className="rounded bg-white/10 px-2.5 py-1 font-label text-white">
+              {devices.length > 0 ? `${devices.length} Camera(s) Available` : "Camera Off"}
             </span>
-            <span className="font-mono text-light-on-secondary/80">{gateName}</span>
+            <span className="font-mono text-white/80">{gateName}</span>
           </div>
           <div className="relative flex h-40 w-40 items-center justify-center">
-            <span className="absolute left-0 top-0 h-6 w-6 rounded-tl-sm border-l-2 border-t-2 border-light-primary-container" />
-            <span className="absolute right-0 top-0 h-6 w-6 rounded-tr-sm border-r-2 border-t-2 border-light-primary-container" />
-            <span className="absolute bottom-0 left-0 h-6 w-6 rounded-bl-sm border-b-2 border-l-2 border-light-primary-container" />
-            <span className="absolute bottom-0 right-0 h-6 w-6 rounded-br-sm border-b-2 border-r-2 border-light-primary-container" />
-            <div className="mm-scan-beam absolute inset-x-3 top-1 h-0.5 rounded-full bg-light-primary-container" />
-            <span className="font-mono text-xs text-white/80">Gate Viewfinder Ready</span>
+            <span className="absolute left-0 top-0 h-6 w-6 rounded-tl-sm border-l-2 border-t-2 border-[#A61E36]" />
+            <span className="absolute right-0 top-0 h-6 w-6 rounded-tr-sm border-r-2 border-t-2 border-[#A61E36]" />
+            <span className="absolute bottom-0 left-0 h-6 w-6 rounded-bl-sm border-b-2 border-l-2 border-[#A61E36]" />
+            <span className="absolute bottom-0 right-0 h-6 w-6 rounded-br-sm border-b-2 border-r-2 border-[#A61E36]" />
+            <span className="font-mono text-xs text-white/85">Camera Frame Ready</span>
           </div>
-          <span className="font-label text-xs text-white/75">
-            Press Start Camera Scanner or paste rotating token below
+          <span className="font-label text-xs text-white/80 text-center">
+            Press Start Camera Scanner to scan student QR passes.
           </span>
         </div>
       )}

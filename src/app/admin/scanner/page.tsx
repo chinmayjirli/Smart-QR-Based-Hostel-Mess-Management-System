@@ -68,6 +68,7 @@ interface ScannerSummaryDto {
   rejectedCount: number;
   passRate: number | null;
   recentScans: RecentScanRowDto[];
+  successfulScans?: RecentScanRowDto[];
 }
 
 export default function AdminScannerPage() {
@@ -82,6 +83,7 @@ export default function AdminScannerPage() {
   const [cameraError, setCameraError] = useState<FriendlyCameraError | null>(null);
   const [cameraNotice, setCameraNotice] = useState<string | null>(null);
   const [manualToken, setManualToken] = useState("");
+  const [verifying, setVerifying] = useState(false);
   const [lastResult, setLastResult] = useState<ScanResultDto | null>(null);
 
   const [mealDate, setMealDate] = useState(() => toIstDateString());
@@ -93,17 +95,16 @@ export default function AdminScannerPage() {
   const [walkInMode, setWalkInMode] = useState<PaymentMode>(PaymentMode.CASH);
   const [walkInHostMessId, setWalkInHostMessId] = useState("");
   const [walkInMsg, setWalkInMsg] = useState<string | null>(null);
-  const [recentScans, setRecentScans] = useState<RecentScanRowDto[]>([]);
+  const [successfulScans, setSuccessfulScans] = useState<RecentScanRowDto[]>([]);
   const [verifiedCount, setVerifiedCount] = useState(0);
   const [rejectedCount, setRejectedCount] = useState(0);
-  const [serverPassRate, setServerPassRate] = useState<number | null>(null);
   const [gateName, setGateName] = useState("Dining Gate A");
-  const [autoRotateSec, setAutoRotateSec] = useState(30);
   const [isDemoModeFlag, setIsDemoModeFlag] = useState(false);
   const [demoMealOverride, setDemoMealOverride] = useState<DemoMealOverrideOption>("REAL_TIME");
   const [soundEnabled, setSoundEnabled] = useState(false);
 
   const resumeTimerRef = useRef<number | null>(null);
+  const inFlightVerifyRef = useRef(false);
 
   const clearResumeTimer = useCallback(() => {
     if (resumeTimerRef.current !== null) {
@@ -143,12 +144,13 @@ export default function AdminScannerPage() {
       if (!res.ok) return;
       const summary = (await res.json()) as ScannerSummaryDto;
       setGateName(summary.gateName);
-      setAutoRotateSec(summary.autoRotateSec);
       setIsDemoModeFlag(summary.isDemoMode);
       setVerifiedCount(summary.verifiedCount);
       setRejectedCount(summary.rejectedCount);
-      setServerPassRate(summary.passRate);
-      setRecentScans(summary.recentScans);
+      const validOnly = Array.isArray(summary.successfulScans)
+        ? summary.successfulScans
+        : (summary.recentScans ?? []).filter((r) => r.verdictCode === "VALID");
+      setSuccessfulScans(validOnly);
     } catch {
       // Keep previous summary on transient network errors.
     }
@@ -163,40 +165,67 @@ export default function AdminScannerPage() {
   }, [refreshSummary]);
 
   const submitQrToken = useCallback(
-    async (token: string): Promise<ScanResultDto> => {
-      const res = await fetch("/api/admin/scan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          token,
-          ...(isDemoModeFlag && demoMealOverride !== "REAL_TIME" ? { demoMealOverride } : {}),
-        }),
-      });
-
-      let result: ScanResultDto;
-      if (!res.ok) {
-        const errPayload = (await res.json().catch(() => ({}))) as {
-          error?: { message?: string };
-        };
-        result = {
+    async (rawToken: string): Promise<ScanResultDto> => {
+      const trimmed = rawToken.trim();
+      if (!trimmed) {
+        const emptyResult: ScanResultDto = {
           verdict: "INVALID",
-          message: errPayload.error?.message ?? "Scan request rejected.",
+          message: "Please scan or paste a QR token.",
         };
-      } else {
-        result = (await res.json()) as ScanResultDto;
+        setLastResult(emptyResult);
+        return emptyResult;
       }
 
-      const isValid = result.verdict === "VALID";
-      setLastResult(result);
-      triggerScanVibration(isValid);
-      playScanSound(isValid, soundEnabled);
-      await refreshSummary();
-      return result;
+      if (inFlightVerifyRef.current) {
+        return (
+          lastResult ?? {
+            verdict: "INVALID",
+            message: "Verification already in progress.",
+          }
+        );
+      }
+
+      inFlightVerifyRef.current = true;
+      setVerifying(true);
+      try {
+        const res = await fetch("/api/admin/scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            token: trimmed,
+            ...(isDemoModeFlag && demoMealOverride !== "REAL_TIME" ? { demoMealOverride } : {}),
+          }),
+        });
+
+        let result: ScanResultDto;
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => ({}))) as {
+            error?: { message?: string };
+          };
+          result = {
+            verdict: "INVALID",
+            message: errPayload.error?.message ?? "Scan request rejected.",
+          };
+        } else {
+          result = (await res.json()) as ScanResultDto;
+        }
+
+        const isValid = result.verdict === "VALID";
+        setLastResult(result);
+        triggerScanVibration(isValid);
+        playScanSound(isValid, soundEnabled);
+        await refreshSummary();
+        return result;
+      } finally {
+        inFlightVerifyRef.current = false;
+        setVerifying(false);
+      }
     },
-    [demoMealOverride, isDemoModeFlag, refreshSummary, soundEnabled]
+    [demoMealOverride, isDemoModeFlag, lastResult, refreshSummary, soundEnabled]
   );
 
   const startCamera = useCallback(() => {
+    if (cameraActive) return;
     clearResumeTimer();
     setCameraNotice(null);
     setPauseOutcome(null);
@@ -218,7 +247,7 @@ export default function AdminScannerPage() {
     setCameraError(null);
     setCameraStatus("starting");
     setCameraActive(true);
-  }, [clearResumeTimer]);
+  }, [cameraActive, clearResumeTimer]);
 
   const stopCamera = useCallback(
     (reason?: string) => {
@@ -259,6 +288,7 @@ export default function AdminScannerPage() {
 
   const handleCameraTokenDecoded = useCallback(
     (token: string) => {
+      if (inFlightVerifyRef.current || cameraPaused) return;
       clearResumeTimer();
       setCameraPaused(true);
       setCameraStatus("paused");
@@ -296,7 +326,7 @@ export default function AdminScannerPage() {
         }
       })();
     },
-    [clearResumeTimer, submitQrToken]
+    [cameraPaused, clearResumeTimer, submitQrToken]
   );
 
   const handleManualAction = async (action: "LOOKUP" | "MANUAL_SERVE" | "LATE_OVERRIDE") => {
@@ -347,15 +377,6 @@ export default function AdminScannerPage() {
     setWalkInMsg(`Recorded ${walkInCount} walk-in veg guest(s).`);
   };
 
-  const verdictVariant =
-    lastResult?.verdict === "VALID"
-      ? "success"
-      : lastResult?.verdict === "ALREADY_SERVED" || lastResult?.verdict === "TOO_EARLY"
-        ? "warning"
-        : "destructive";
-
-  const passRate = serverPassRate !== null ? `${serverPassRate}%` : "—";
-
   const statusBadge = getCameraStatusBadge(cameraStatus);
   const statusPillClasses =
     statusBadge.tone === "green"
@@ -364,7 +385,7 @@ export default function AdminScannerPage() {
         ? "bg-light-error-container text-light-on-error-container"
         : statusBadge.tone === "yellow"
           ? "bg-light-warning-container text-light-on-warning-container"
-          : "bg-light-surface-container text-light-on-surface-variant";
+          : "bg-[#F3E8D5] text-[#243447]";
   const statusDotClasses =
     statusBadge.tone === "green"
       ? "bg-light-success"
@@ -372,7 +393,15 @@ export default function AdminScannerPage() {
         ? "bg-light-error"
         : statusBadge.tone === "yellow"
           ? "bg-light-warning"
-          : "bg-light-outline";
+          : "bg-[#243447]/40";
+
+  const isVerdictValid = lastResult?.verdict === "VALID";
+  const isVerdictAlreadyUsed = lastResult?.verdict === "ALREADY_SERVED";
+  const primaryResultTitle = isVerdictValid
+    ? "VALID"
+    : isVerdictAlreadyUsed
+      ? "ALREADY USED"
+      : "INVALID";
 
   return (
     <AdminShell>
@@ -388,17 +417,19 @@ export default function AdminScannerPage() {
         onEvent={() => void refreshSummary()}
         onResync={() => void refreshSummary()}
       />
+
       <div className="space-y-6">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-4">
+        {/* 1. Page title & 2. Short instruction */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#243447]/15 pb-4">
           <div>
-            <h1 className="font-headline text-2xl font-bold tracking-tight text-light-on-surface sm:text-3xl">
+            <h1 className="font-headline text-2xl font-bold tracking-tight text-[#243447] sm:text-3xl">
               QR Scanner
             </h1>
-            <p className="font-body text-sm text-light-on-surface-variant">
-              Verify student meal passes at the dining hall entrance in real time or via MESS ID.
+            <p className="font-body text-sm text-[#243447]/75 mt-1">
+              Scan a student QR meal pass with your camera to verify eligibility and record meal service.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-label text-xs font-semibold ${statusPillClasses}`}
               data-testid="scanner-status-pill"
@@ -416,7 +447,12 @@ export default function AdminScannerPage() {
               {soundEnabled ? "Sound: On" : "Sound: Off"}
             </Button>
             <Button
-              variant={cameraActive ? "destructive" : "default"}
+              type="button"
+              className={
+                cameraActive
+                  ? "bg-[#243447] text-white hover:bg-[#243447]/90"
+                  : "bg-[#A61E36] text-white hover:bg-[#8E182D]"
+              }
               onClick={() => {
                 if (cameraActive) {
                   stopCamera();
@@ -432,24 +468,10 @@ export default function AdminScannerPage() {
 
         {cameraNotice && <Alert variant="default">{cameraNotice}</Alert>}
 
-        {/* Main 12-Col Stitch Scanner + Instant Result Split */}
-        <section className="grid grid-cols-1 gap-gutter-lg lg:grid-cols-12 items-stretch">
-          {/* Left 7 cols: Gate Camera Viewfinder & Token Form */}
-          <div className="lg:col-span-7 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex flex-col">
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
-                  Gate Camera Viewfinder
-                </h2>
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Point camera at student QR pass or paste a v1 token
-                </span>
-              </div>
-              <span className="rounded-full bg-light-primary-soft px-2.5 py-1 font-label text-label-sm text-light-on-primary-soft tabular-nums">
-                Auto-Rotate {autoRotateSec}s
-              </span>
-            </div>
-
+        {/* 3. Camera scanning area + 4. Camera controls + 5. Large verification result */}
+        <section className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+          {/* Camera Scanning Area & Controls */}
+          <div className="lg:col-span-7 rounded-md border border-[#243447]/15 bg-white p-4 sm:p-5 shadow-sm space-y-4">
             <GateQrScanner
               active={cameraActive}
               paused={cameraPaused}
@@ -470,205 +492,206 @@ export default function AdminScannerPage() {
                 e.preventDefault();
                 void submitQrToken(manualToken);
               }}
-              className="flex flex-wrap gap-2"
+              className="flex flex-wrap gap-2 pt-1"
             >
               <Input
                 className="flex-1 min-w-[200px]"
                 placeholder="Paste QR token (v1....)"
+                aria-label="Paste QR token"
                 value={manualToken}
                 onChange={(e) => setManualToken(e.target.value)}
               />
-              <Button type="submit">Verify Token</Button>
+              <Button type="submit" variant="outline" disabled={verifying}>
+                {verifying ? "Verifying..." : "Verify Token"}
+              </Button>
             </form>
           </div>
 
-          {/* Right 5 cols: Instant Verification Result & Session Stats + Recent Scans */}
-          <div className="lg:col-span-5 flex flex-col gap-gutter-md">
-            <div
-              className={`rounded-md border bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-gutter-md ${
-                lastResult?.verdict === "VALID"
+          {/* 5. Large Verification Result */}
+          <div
+            className={`lg:col-span-5 rounded-md border bg-white p-5 shadow-sm flex flex-col gap-4 ${
+              lastResult
+                ? isVerdictValid
                   ? "border-light-success"
-                  : lastResult?.verdict === "ALREADY_SERVED" || lastResult?.verdict === "TOO_EARLY"
+                  : isVerdictAlreadyUsed
                     ? "border-light-warning"
-                    : lastResult
-                      ? "border-light-error"
-                      : "border-light-outline-variant"
-              }`}
-              role="status"
-              aria-live="assertive"
-            >
-              {lastResult ? (
-                <>
-                  <div
-                    className={`flex items-center justify-between gap-2 rounded px-3 py-2.5 ${
-                      lastResult.verdict === "VALID"
-                        ? "bg-light-success-container text-light-on-success-container"
-                        : lastResult.verdict === "ALREADY_SERVED" ||
-                            lastResult.verdict === "TOO_EARLY"
-                          ? "bg-light-warning-container text-light-on-warning-container"
-                          : "bg-light-error-container text-light-on-error-container"
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {lastResult.verdict === "VALID" ? (
-                        <svg
-                          className="h-4 w-4 shrink-0"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2.5}
-                          aria-hidden="true"
-                        >
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                        </svg>
-                      ) : (
-                        <svg
-                          className="h-4 w-4 shrink-0"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth={2.5}
-                          aria-hidden="true"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M6 18L18 6M6 6l12 12"
-                          />
-                        </svg>
-                      )}
-                      <Badge variant={verdictVariant}>{lastResult.verdict}</Badge>
-                      {lastResult.isGuest && <Badge variant="outline">Guest Pass</Badge>}
-                      {lastResult.planState && (
-                        <Badge variant="outline">{lastResult.planState}</Badge>
-                      )}
-                    </div>
-                    <span className="font-mono text-xs tabular-nums">
-                      {lastResult.servedAtIst ??
-                        (lastResult.mealType ? `${lastResult.mealType}` : "Live")}
-                    </span>
-                  </div>
-                  <p className="font-label text-sm font-semibold text-light-on-surface">
-                    {lastResult.message}
-                  </p>
-                  {lastResult.student && (
-                    <div className="flex items-center gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={lastResult.student.photoThumbUrl}
-                        alt={lastResult.student.name}
-                        className="h-14 w-14 rounded-full border border-light-outline-variant object-cover"
-                      />
-                      <div className="flex flex-col">
-                        <span className="font-headline text-base font-bold text-light-on-surface">
-                          {lastResult.student.name}
-                        </span>
-                        <span className="font-mono text-xs text-light-on-surface-variant tabular-nums">
-                          {lastResult.student.messId ?? "No MESS ID"} · Room{" "}
-                          {lastResult.student.roomNumber}
-                        </span>
-                        {(lastResult.mealType || lastResult.mealDate) && (
-                          <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                            {lastResult.mealType ?? ""} {lastResult.mealDate ?? ""}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="rounded bg-light-surface-subtle border border-light-outline-variant p-4 text-center">
-                  <p className="font-label text-sm font-semibold text-light-on-surface">
-                    Awaiting Next Pass Scan
-                  </p>
-                  <p className="font-body text-xs text-light-on-surface-variant mt-1">
-                    Verification verdict, student photo, and MESS ID will appear here immediately.
-                  </p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-3 gap-2 border-t border-light-outline-variant pt-3 text-center">
-                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-2">
-                  <div className="font-headline text-lg font-bold text-light-on-surface tabular-nums">
-                    {verifiedCount}
-                  </div>
-                  <div className="font-label text-[11px] text-light-on-surface-variant">
-                    Verified
-                  </div>
-                </div>
-                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-2">
-                  <div className="font-headline text-lg font-bold text-light-error tabular-nums">
-                    {rejectedCount}
-                  </div>
-                  <div className="font-label text-[11px] text-light-on-surface-variant">
-                    Rejected
-                  </div>
-                </div>
-                <div className="rounded border border-light-outline-variant bg-light-surface-subtle p-2">
-                  <div className="font-headline text-lg font-bold text-light-success tabular-nums">
-                    {passRate}
-                  </div>
-                  <div className="font-label text-[11px] text-light-on-surface-variant">
-                    Pass Rate
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Database-Backed Gate Scan Feed */}
-            <div className="flex-1 rounded-md border border-light-outline-variant bg-light-surface p-gutter-lg shadow-sm flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <h2 className="font-headline text-headline-sm text-light-on-surface">
-                  Recent Gate Scans
-                </h2>
-                <span className="font-label text-label-sm text-light-on-surface-variant">
-                  Latest 20 · DB Live
-                </span>
-              </div>
-              {recentScans.length === 0 ? (
-                <p className="py-4 text-center text-xs text-light-on-surface-variant">
-                  No scans recorded at the gate today yet.
-                </p>
-              ) : (
-                <ul className="divide-y divide-light-outline-variant max-h-80 overflow-y-auto">
-                  {recentScans.map((item) => (
-                    <li
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 py-2 text-xs"
+                    : "border-light-error"
+                : "border-[#243447]/15"
+            }`}
+            data-testid="scan-verdict-panel"
+            role="status"
+            aria-live="assertive"
+          >
+            {lastResult ? (
+              <>
+                <div
+                  className={`rounded-md px-4 py-4 flex items-center justify-between gap-2 ${
+                    isVerdictValid
+                      ? "bg-light-success text-white"
+                      : isVerdictAlreadyUsed
+                        ? "bg-light-warning text-white"
+                        : "bg-light-error text-white"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span
+                      className="font-headline text-2xl font-extrabold tracking-wide"
+                      data-testid="scan-verdict-heading"
                     >
-                      <div className="flex flex-col min-w-0">
-                        <span className="truncate font-semibold text-light-on-surface">
-                          {item.studentName ?? "Unrecognized Pass"}
+                      {primaryResultTitle}
+                    </span>
+                    {!isVerdictValid && lastResult.verdict !== primaryResultTitle && (
+                      <span className="rounded bg-black/20 px-2 py-0.5 font-mono text-xs font-semibold text-white">
+                        {lastResult.verdict}
+                      </span>
+                    )}
+                    {lastResult.isGuest && (
+                      <span className="rounded bg-white/20 px-2 py-0.5 text-xs font-semibold text-white">
+                        Guest Pass
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-xs tabular-nums text-white/95">
+                    {lastResult.servedAtIst ?? lastResult.mealType ?? "Verified"}
+                  </span>
+                </div>
+
+                <p className="font-label text-sm font-semibold text-[#243447]">
+                  {lastResult.message}
+                </p>
+
+                {lastResult.student && (
+                  <div className="flex items-center gap-3.5 rounded-md border border-[#243447]/10 bg-[#F3E8D5]/45 p-3">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={lastResult.student.photoThumbUrl}
+                      alt={lastResult.student.name}
+                      className="h-16 w-16 rounded-full border border-[#243447]/20 object-cover shrink-0 bg-white"
+                    />
+                    <div className="min-w-0 flex flex-col gap-0.5">
+                      <span className="truncate font-headline text-lg font-bold text-[#243447]">
+                        {lastResult.student.name}
+                      </span>
+                      <span className="font-mono text-xs font-semibold text-[#243447]/80 tabular-nums">
+                        {lastResult.student.messId ?? "No MESS ID"} · Room{" "}
+                        {lastResult.student.roomNumber}
+                      </span>
+                      {(lastResult.mealType || lastResult.mealDate || lastResult.planState) && (
+                        <span className="font-mono text-xs text-[#243447]/75 tabular-nums">
+                          {lastResult.mealType ?? ""}
+                          {lastResult.mealDate ? ` · ${lastResult.mealDate}` : ""}
+                          {lastResult.planState ? ` · Plan: ${lastResult.planState}` : ""}
                         </span>
-                        <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
-                          {item.messId ?? "—"}
-                          {item.mealType ? ` · ${item.mealType}` : ""}
-                          {item.serveMethod === "MANUAL" ? " · Manual" : ""} · {item.scannedAtIst}
+                      )}
+                      {lastResult.servedAtIst && (
+                        <span className="font-mono text-xs text-[#243447]/75 tabular-nums">
+                          Verified at: {lastResult.servedAtIst}
                         </span>
-                      </div>
-                      <Badge
-                        variant={
-                          item.verdictCode === "VALID"
-                            ? "success"
-                            : item.verdictCode === "ALREADY_SERVED" ||
-                                item.verdictCode === "TOO_EARLY"
-                              ? "warning"
-                              : "destructive"
-                        }
-                      >
-                        {item.verdictCode}
-                      </Badge>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                      )}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="rounded-md border border-[#243447]/15 bg-[#F3E8D5]/50 p-6 text-center">
+                <p className="font-headline text-base font-bold text-[#243447]">
+                  Ready to Verify Pass
+                </p>
+                <p className="font-body text-xs text-[#243447]/75 mt-1">
+                  Start the camera or paste a rotating QR token to view VALID, ALREADY USED, or INVALID status here.
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3 border-t border-[#243447]/10 pt-3 text-center">
+              <div className="rounded border border-[#243447]/10 bg-[#F3E8D5]/40 p-2.5">
+                <div className="font-headline text-xl font-bold text-light-success tabular-nums">
+                  {verifiedCount}
+                </div>
+                <div className="font-label text-xs text-[#243447]/75">Verified Today</div>
+              </div>
+              <div className="rounded border border-[#243447]/10 bg-[#F3E8D5]/40 p-2.5">
+                <div className="font-headline text-xl font-bold text-light-error tabular-nums">
+                  {rejectedCount}
+                </div>
+                <div className="font-label text-xs text-[#243447]/75">Rejected Today</div>
+              </div>
             </div>
           </div>
         </section>
 
-        <Card>
+        {/* 6. Recent Successful Scans List (VALID redemptions only) */}
+        <section
+          className="rounded-md border border-[#243447]/15 bg-white p-5 shadow-sm space-y-3"
+          data-testid="successful-scans-list"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#243447]/10 pb-3">
+            <div>
+              <h2 className="font-headline text-lg font-bold text-[#243447]">
+                Recent Successful Scans
+              </h2>
+              <p className="font-body text-xs text-[#243447]/70">
+                Verified meal redemptions recorded today. Invalid and already-used attempts are excluded.
+              </p>
+            </div>
+            <span className="rounded-full bg-[#F3E8D5] px-3 py-1 font-label text-xs font-semibold text-[#243447] tabular-nums">
+              {successfulScans.length} Recent Verified
+            </span>
+          </div>
+
+          {successfulScans.length === 0 ? (
+            <p className="py-6 text-center text-sm text-[#243447]/70">
+              No successful QR redemptions recorded today yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead>
+                  <tr className="border-b border-[#243447]/15 text-[11px] uppercase tracking-wider text-[#243447]/70">
+                    <th className="py-2 pr-3 font-semibold">Student Name</th>
+                    <th className="py-2 px-3 font-semibold">MESS ID</th>
+                    <th className="py-2 px-3 font-semibold">Meal</th>
+                    <th className="py-2 px-3 font-semibold">Date</th>
+                    <th className="py-2 px-3 font-semibold">Verification Time</th>
+                    <th className="py-2 pl-3 text-right font-semibold">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#243447]/10">
+                  {successfulScans.map((item) => (
+                    <tr key={item.id} className="hover:bg-[#F3E8D5]/30">
+                      <td className="py-2.5 pr-3 font-semibold text-[#243447]">
+                        {item.studentName ?? "Guest Pass"}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs text-[#243447]/80 tabular-nums">
+                        {item.messId ?? "—"}
+                      </td>
+                      <td className="py-2.5 px-3 font-label text-xs text-[#243447]">
+                        {item.mealType ?? "—"}
+                        {item.serveMethod === "MANUAL" ? " (Manual)" : ""}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs text-[#243447]/80 tabular-nums">
+                        {item.mealDate ?? "—"}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono text-xs text-[#243447]/80 tabular-nums">
+                        {item.scannedAtIst}
+                      </td>
+                      <td className="py-2.5 pl-3 text-right">
+                        <Badge variant="success">{item.verdictCode}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        {/* Counter Override & Walk-in Tools */}
+        <Card className="border-[#243447]/15 bg-white">
           <CardHeader>
-            <CardTitle className="text-base">Manual Lookup &amp; Overrides</CardTitle>
+            <CardTitle className="text-base text-[#243447]">
+              Manual Lookup &amp; Overrides
+            </CardTitle>
             <CardDescription>
               Lookup by MESS ID, mark served manually, or apply late-arrival override with a reason.
             </CardDescription>
@@ -724,9 +747,11 @@ export default function AdminScannerPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="border-[#243447]/15 bg-white">
           <CardHeader>
-            <CardTitle className="text-base">Walk-In Veg Guest (Counter Entry)</CardTitle>
+            <CardTitle className="text-base text-[#243447]">
+              Walk-In Veg Guest (Counter Entry)
+            </CardTitle>
             <CardDescription>
               Recorded directly at the counter until the meal ends (no QR issued).
             </CardDescription>

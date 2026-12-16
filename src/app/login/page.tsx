@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Sparkles } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -12,14 +11,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
-
-interface DemoAccount {
-  role: string;
-  label: string;
-  email: string;
-  password: string;
-  tag: string;
-}
 
 export default function LoginPage() {
   const router = useRouter();
@@ -31,7 +22,6 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [demoAccounts, setDemoAccounts] = useState<DemoAccount[]>([]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -40,14 +30,6 @@ export default function LoginPage() {
         setInfo("Your session expired. Please sign in again.");
       }
     }
-    fetch("/api/public/demo-info")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { demoMode?: boolean; accounts?: DemoAccount[] } | null) => {
-        if (data?.demoMode && Array.isArray(data.accounts)) {
-          setDemoAccounts(data.accounts);
-        }
-      })
-      .catch(() => undefined);
   }, []);
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -253,35 +235,6 @@ export default function LoginPage() {
             )}
           </CardContent>
         </Card>
-
-        {demoAccounts.length > 0 && !challengeToken && (
-          <Card className="border-light-primary/25 bg-light-primary-soft/50">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-sm text-light-on-primary-soft">
-                <Sparkles className="h-4 w-4" />
-                One-Click Demo Accounts
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-1.5">
-              {demoAccounts.map((acc) => (
-                <button
-                  key={acc.email}
-                  type="button"
-                  onClick={() => {
-                    setEmail(acc.email);
-                    setPassword(acc.password);
-                  }}
-                  className="flex items-center justify-between rounded-lg border border-light-outline-variant bg-light-surface px-3 py-2 text-left text-xs transition hover:bg-light-surface-container-low"
-                >
-                  <span className="font-semibold text-light-on-surface">{acc.label}</span>
-                  <span className="rounded-full bg-light-secondary-container px-2 py-0.5 text-[11px] font-semibold text-light-on-surface-variant">
-                    {acc.tag}
-                  </span>
-                </button>
-              ))}
-            </CardContent>
-          </Card>
-        )}
       </div>
     </AppShell>
   );

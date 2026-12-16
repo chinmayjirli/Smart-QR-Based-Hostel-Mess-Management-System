@@ -1,4 +1,11 @@
-import { MealType, PaymentMode, PlanType, QrPassStatus, Role } from "@prisma/client";
+import {
+  ApprovalStatus,
+  MealType,
+  PaymentMode,
+  PlanType,
+  QrPassStatus,
+  Role,
+} from "@prisma/client";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import { TooManyRequestsError } from "@/lib/errors";
@@ -247,6 +254,9 @@ describe("QR Scanner Real-PostgreSQL Integration", () => {
     expect(summary.rejectedCount).toBe(21);
     expect(summary.passRate).toBe(Math.round((1 / 22) * 100));
     expect(summary.recentScans).toHaveLength(20);
+    expect(summary.successfulScans).toHaveLength(1);
+    expect(summary.successfulScans[0]!.verdictCode).toBe("VALID");
+    expect(summary.successfulScans[0]!.messId).toBeTruthy();
 
     const forgedEvent = await prisma.scanEvent.findFirstOrThrow({
       where: { verdictCode: "INVALID" },
@@ -322,6 +332,142 @@ describe("QR Scanner Real-PostgreSQL Integration", () => {
       await expect(enforceAdminScanRateLimit(admin.id, earlyNow)).rejects.toThrow(
         TooManyRequestsError
       );
+    } finally {
+      if (prevDemo === undefined) {
+        delete process.env.DEMO_MODE;
+      } else {
+        process.env.DEMO_MODE = prevDemo;
+      }
+    }
+  });
+
+  it("rejects wrong meal category, wrong date (including under DEMO_MODE override), ineligible/suspended students, and enforces atomic guest single-serve", async () => {
+    const prevDemo = process.env.DEMO_MODE;
+    try {
+      const { admin, studentUser, profile } = await seedAdminAndApprovedStudent("4");
+      const todayIst = toIstDateString();
+      const yesterdayIst = addIstDays(todayIst, -1);
+      await prisma.subscription.updateMany({
+        data: { startDate: addIstDays(todayIst, -5), endDate: addIstDays(todayIst, 20) },
+      });
+
+      const lunchNow = istDateTimeToUtcDate(todayIst, 13 * 60);
+
+      // 1. Breakfast pass scanned during LUNCH -> OUTSIDE_WINDOW (wrong meal category)
+      const breakfastTime = istDateTimeToUtcDate(todayIst, 8 * 60);
+      const breakfastPass = await issueOrGetStudentQrPass({
+        userId: studentUser.id,
+        mealDate: todayIst,
+        mealType: MealType.BREAKFAST,
+        now: breakfastTime,
+      });
+      const breakfastTok = await generateRotatingQrToken(
+        breakfastPass.pass.code,
+        breakfastPass.pass.secret,
+        lunchNow.getTime()
+      );
+      process.env.DEMO_MODE = "false";
+      const wrongMealRes = await scanQrPass({
+        adminUserId: admin.id,
+        token: breakfastTok.token,
+        ipAddress: "127.0.0.1",
+        now: lunchNow,
+      });
+      expect(wrongMealRes.verdict).toBe("OUTSIDE_WINDOW");
+
+      // 2. Yesterday pass scanned today even with DEMO_MODE LUNCH override -> OUTSIDE_WINDOW (wrong date)
+      const yesterdayLunchTime = istDateTimeToUtcDate(yesterdayIst, 13 * 60);
+      const yesterdayPass = await issueOrGetStudentQrPass({
+        userId: studentUser.id,
+        mealDate: yesterdayIst,
+        mealType: MealType.LUNCH,
+        now: yesterdayLunchTime,
+      });
+      const yesterdayTok = await generateRotatingQrToken(
+        yesterdayPass.pass.code,
+        yesterdayPass.pass.secret,
+        lunchNow.getTime()
+      );
+      process.env.DEMO_MODE = "true";
+      const wrongDateRes = await scanQrPass({
+        adminUserId: admin.id,
+        token: yesterdayTok.token,
+        demoMealOverride: MealType.LUNCH,
+        ipAddress: "127.0.0.1",
+        now: lunchNow,
+      });
+      expect(wrongDateRes.verdict).toBe("OUTSIDE_WINDOW");
+
+      // 3. Today LUNCH pass for SUSPENDED student -> SUSPENDED
+      const todayLunchPass = await issueOrGetStudentQrPass({
+        userId: studentUser.id,
+        mealDate: todayIst,
+        mealType: MealType.LUNCH,
+        now: lunchNow,
+      });
+      const todayLunchTok = await generateRotatingQrToken(
+        todayLunchPass.pass.code,
+        todayLunchPass.pass.secret,
+        lunchNow.getTime()
+      );
+      await prisma.studentProfile.update({
+        where: { id: profile.id },
+        data: { approvalStatus: ApprovalStatus.SUSPENDED },
+      });
+      const suspendedRes = await scanQrPass({
+        adminUserId: admin.id,
+        token: todayLunchTok.token,
+        ipAddress: "127.0.0.1",
+        now: lunchNow,
+      });
+      expect(suspendedRes.verdict).toBe("SUSPENDED");
+
+      // Re-approve student so guest pass test runs cleanly; confirm zero valid scans yet
+      await prisma.studentProfile.update({
+        where: { id: profile.id },
+        data: { approvalStatus: ApprovalStatus.APPROVED },
+      });
+      const summaryBefore = await getScannerSummary(lunchNow);
+      expect(summaryBefore.successfulScans).toHaveLength(0);
+
+      // 4. Atomic concurrent guest pass single-serve
+      const guestCode = "GUESTPASS01";
+      const guestSecret = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+      await prisma.guest.create({
+        data: {
+          hostStudentId: profile.id,
+          mealDate: todayIst,
+          mealType: MealType.LUNCH,
+          guestCount: 1,
+          amountPaise: 6000,
+          paymentMode: PaymentMode.UPI,
+          isWalkIn: false,
+          qrCodes: [guestCode],
+          qrSecret: guestSecret,
+          servedCount: 0,
+          recordedById: admin.id,
+        },
+      });
+      const guestTok = await generateRotatingQrToken(guestCode, guestSecret, lunchNow.getTime());
+      const [gA, gB] = await Promise.all([
+        scanQrPass({
+          adminUserId: admin.id,
+          token: guestTok.token,
+          ipAddress: "127.0.0.1",
+          now: lunchNow,
+        }),
+        scanQrPass({
+          adminUserId: admin.id,
+          token: guestTok.token,
+          ipAddress: "127.0.0.1",
+          now: lunchNow,
+        }),
+      ]);
+      expect([gA.verdict, gB.verdict].sort()).toEqual(["ALREADY_SERVED", "VALID"]);
+
+      const summaryAfter = await getScannerSummary(new Date(lunchNow.getTime() + 100));
+      expect(summaryAfter.successfulScans).toHaveLength(1);
+      expect(summaryAfter.successfulScans[0]!.verdictCode).toBe("VALID");
     } finally {
       if (prevDemo === undefined) {
         delete process.env.DEMO_MODE;

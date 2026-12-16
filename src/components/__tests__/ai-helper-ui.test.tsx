@@ -275,18 +275,29 @@ describe("Phase 5 — Admin AI Dashboard & Recommendation Review Workspace UI", 
 
     render(<AdminAiHelperPage />);
 
-    // 1. Verify AI Overview & safe provider status (zero API keys anywhere)
+    // 1. Verify compact AI Meal Planning header & safe provider status (zero API keys anywhere)
     await waitFor(() => {
+      expect(screen.getByRole("heading", { name: "AI Meal Planning" })).toBeTruthy();
       expect(screen.getByTestId("gemini-status-card").textContent).toContain("gemini-2.0-flash");
-      expect(screen.getByTestId("nvidia-status-card").textContent).toContain("Disabled (Default)");
+      expect(screen.getByTestId("gemini-status-card").textContent).toContain("Active");
+      expect(screen.getByTestId("nvidia-status-card").textContent).toContain("Disabled");
     });
     expect(document.body.textContent).not.toContain("AIza");
 
-    // 2. Verify authoritative meal count & deterministic Ingredient Planning separation
+    // 2. Verify authoritative meal count in Meal Recommendations & deterministic Ingredient Planning tab
     expect(screen.getByText(/Authoritative Meal Count:\s*100/i)).toBeTruthy();
-    expect(screen.getByTestId("calc-recipe-rice").textContent).toContain("12 kg");
-    expect(screen.getByTestId("unavailable-recipes-section").textContent).toContain("Chapati");
-    expect(screen.getByTestId("unavailable-recipes-section").textContent).toContain("Sambar");
+
+    fireEvent.click(screen.getByRole("tab", { name: /Ingredient Planning/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("calc-recipe-rice").textContent).toContain("12 kg");
+      expect(screen.getByTestId("unavailable-recipes-section").textContent).toContain("Chapati");
+      expect(screen.getByTestId("unavailable-recipes-section").textContent).toContain("Sambar");
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Meal Recommendations/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("recommendation-card-rec_stale_1")).toBeTruthy();
+    });
 
     // 3. Inspect stale recommendation -> Stale Recommendation Warning shown
     const staleCard = screen.getByTestId("recommendation-card-rec_stale_1");
@@ -438,12 +449,13 @@ describe("Phase 5 — Admin AI Dashboard & Recommendation Review Workspace UI", 
       expect(screen.getByTestId("ai-count-rejected").textContent).toBe("1");
     });
 
-    // Generation failure surfaces provider error banner cleanly without faking results
+    // Generation failure surfaces ONE clean plain-language error alert without repeating or exposing env keys
     fireEvent.click(screen.getByRole("button", { name: /Generate Recommendation/i }));
     await waitFor(() => {
-      expect(screen.getByTestId("ai-provider-error").textContent).toContain(
-        "GEMINI_API_KEY is missing"
-      );
+      const errorAlerts = screen.getAllByTestId("ai-provider-error");
+      expect(errorAlerts).toHaveLength(1);
+      expect(errorAlerts[0]?.textContent).toContain("No AI provider is active on the server yet");
+      expect(errorAlerts[0]?.textContent).not.toContain("GEMINI_API_KEY");
     });
   });
 });

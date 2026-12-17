@@ -255,18 +255,18 @@ export default function StudentQrPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-gutter-xs">
+          <div className="flex w-full flex-col gap-gutter-xs sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
             <input
               type="date"
               aria-label="Meal date"
-              className="h-10 rounded border border-light-outline-variant bg-light-surface px-3 font-mono text-mono-md text-light-on-surface tabular-nums"
+              className="h-10 w-full sm:w-auto rounded border border-light-outline-variant bg-light-surface px-3 font-mono text-mono-md text-light-on-surface tabular-nums"
               value={mealDate}
               onChange={(e) => setMealDate(e.target.value)}
             />
             <div
               role="tablist"
               aria-label="Select meal for QR code"
-              className="inline-flex items-center gap-gutter-xs p-1 rounded-md bg-light-surface-subtle border border-light-outline-variant shrink-0"
+              className="grid w-full grid-cols-3 sm:inline-flex sm:w-auto items-center gap-1 p-1 rounded-md bg-light-surface-subtle border border-light-outline-variant"
             >
               {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => {
                 const selected = mealType === m;
@@ -280,7 +280,7 @@ export default function StudentQrPage() {
                       userSelectedMealRef.current = true;
                       setMealType(m);
                     }}
-                    className={`relative py-1.5 px-3 rounded font-label text-label-md transition-colors duration-200 ${
+                    className={`relative min-h-[40px] py-1.5 px-1.5 sm:px-3 rounded font-label text-xs sm:text-label-md transition-colors duration-200 flex items-center justify-center ${
                       selected
                         ? "text-light-on-primary"
                         : "text-light-on-surface-variant hover:text-light-on-surface"
@@ -294,7 +294,7 @@ export default function StudentQrPage() {
                         aria-hidden="true"
                       />
                     )}
-                    <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span className="relative z-10 inline-flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 leading-tight">
                       <span>{m.charAt(0) + m.slice(1).toLowerCase()}</span>
                       {(() => {
                         const tabAvail = availability?.meals.find((item) => item.mealType === m);
@@ -302,7 +302,7 @@ export default function StudentQrPage() {
                         const meta = QR_STATUS_META[tabAvail.availabilityStatus];
                         return (
                           <span
-                            className={`rounded-full px-1.5 py-0.5 text-[10px] leading-none ${
+                            className={`rounded-full px-1.5 py-0.5 text-[9px] sm:text-[10px] leading-none whitespace-nowrap ${
                               selected ? "bg-light-on-primary/20 text-light-on-primary" : meta.badgeClass
                             }`}
                           >
@@ -361,6 +361,13 @@ export default function StudentQrPage() {
             </div>
 
             {error && <Alert variant="warning">{error}</Alert>}
+
+            {loading && !error && !activeItem && !passData && (
+              <div className="min-h-[360px] animate-pulse rounded-md border border-light-outline-variant bg-light-surface-subtle p-6 flex flex-col items-center justify-center gap-3">
+                <div className="h-36 w-36 rounded-md bg-light-surface-container" />
+                <div className="h-4 w-48 rounded bg-light-surface-container" />
+              </div>
+            )}
 
             {!error && activeItem && activeItem.availabilityStatus === "BEFORE_CUTOFF" && (
               <div className="rounded-md border border-light-warning/40 bg-light-warning-container/40 p-gutter-md lg:p-gutter-lg flex flex-col items-center text-center gap-gutter-sm">

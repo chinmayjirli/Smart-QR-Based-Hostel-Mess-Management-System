@@ -122,12 +122,17 @@ function AdminShellInner({
     }
   }, []);
 
+  const lastHealthFetchAtRef = useRef<number>(0);
+
   const pollNotifications = useCallback(async () => {
     const activePollMs = resolveAdminPollMs(demoMode);
+    const nowMs = Date.now();
+    const shouldFetchHealth =
+      healthOk === null || !istTime || nowMs - lastHealthFetchAtRef.current >= 45_000;
     try {
       const [notifRes, healthRes] = await Promise.all([
         fetch("/api/admin/notifications", { cache: "no-store" }),
-        fetch("/api/health", { cache: "no-store" }),
+        shouldFetchHealth ? fetch("/api/health", { cache: "no-store" }) : Promise.resolve(null),
       ]);
       if (notifRes.status === 401) {
         window.location.assign("/admin/login?expired=1");
@@ -138,19 +143,22 @@ function AdminShellInner({
       let nextIstTime = istTime;
       let nextDemoMode = demoMode;
 
-      if (healthRes.ok) {
-        const hJson = (await healthRes.json()) as {
-          ok?: boolean;
-          demoMode?: boolean;
-          istTime?: string;
-        };
-        nextHealthOk = hJson.ok === true;
-        nextIstTime = hJson.istTime ?? null;
-        if (typeof hJson.demoMode === "boolean") {
-          nextDemoMode = hJson.demoMode;
+      if (healthRes) {
+        lastHealthFetchAtRef.current = nowMs;
+        if (healthRes.ok) {
+          const hJson = (await healthRes.json()) as {
+            ok?: boolean;
+            demoMode?: boolean;
+            istTime?: string;
+          };
+          nextHealthOk = hJson.ok === true;
+          nextIstTime = hJson.istTime ?? null;
+          if (typeof hJson.demoMode === "boolean") {
+            nextDemoMode = hJson.demoMode;
+          }
+        } else {
+          nextHealthOk = false;
         }
-      } else {
-        nextHealthOk = false;
       }
 
       if (!notifRes.ok) {
@@ -614,20 +622,21 @@ function AdminShellInner({
         {/* Right Workspace */}
         <div className="flex min-w-0 flex-1 flex-col">
           {/* Top Admin Header (Mobile menu + Desktop/Mobile Bell & Notifications) */}
-          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-light-outline-variant bg-light-surface/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:px-8">
-            <div className="flex items-center gap-2 lg:hidden">
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-light-outline-variant bg-light-surface/95 px-3 py-2 backdrop-blur sm:px-6 sm:py-2.5 lg:px-8">
+            <div className="flex min-w-0 items-center gap-2 lg:hidden">
               <Button
                 type="button"
                 variant="outline"
                 size="icon"
+                className="h-9 w-9 shrink-0"
                 aria-label="Open admin menu"
                 onClick={() => setDrawerOpen(true)}
               >
                 <Menu className="h-5 w-5" />
               </Button>
-              <div className="flex flex-col">
-                <span className="font-display text-base font-bold leading-none">MessMate</span>
-                <span className="text-[11px] font-semibold text-light-on-surface-variant">
+              <div className="flex min-w-0 flex-col">
+                <span className="truncate font-display text-base font-bold leading-none">MessMate</span>
+                <span className="hidden truncate text-[11px] font-semibold text-light-on-surface-variant min-[360px]:inline">
                   Admin Command
                 </span>
               </div>
@@ -645,15 +654,27 @@ function AdminShellInner({
               </Link>
             </div>
 
-            <div className="flex items-center gap-2">
-              <ConnectionStatusPill
-                status={realtimeStatus}
-                labelSuffix={istTime ? istTime : undefined}
-                onSyncClick={() => {
-                  void syncNow();
-                  void pollNotifications();
-                }}
-              />
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <span className="hidden md:inline-flex">
+                <ConnectionStatusPill
+                  status={realtimeStatus}
+                  labelSuffix={istTime ? istTime : undefined}
+                  onSyncClick={() => {
+                    void syncNow();
+                    void pollNotifications();
+                  }}
+                />
+              </span>
+              <span className="hidden min-[380px]:inline-flex md:hidden">
+                <ConnectionStatusPill
+                  status={realtimeStatus}
+                  compact
+                  onSyncClick={() => {
+                    void syncNow();
+                    void pollNotifications();
+                  }}
+                />
+              </span>
 
               {/* Notification Bell & Dropdown */}
               <div ref={bellRef} className="relative">
@@ -733,7 +754,7 @@ function AdminShellInner({
                 type="button"
                 variant="outline"
                 size="sm"
-                className="lg:hidden"
+                className="h-9 px-2.5 text-xs lg:hidden"
                 onClick={handleLogout}
               >
                 Sign out
@@ -741,9 +762,52 @@ function AdminShellInner({
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+          <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 py-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-6 lg:pb-6">
             {children}
           </main>
+
+          {/* Mobile Quick Admin Bottom Navigation Bar */}
+          <nav
+            aria-label="Mobile Admin Quick Navigation"
+            className="fixed bottom-0 inset-x-0 z-30 border-t border-light-outline-variant bg-light-surface/95 backdrop-blur px-1.5 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1 lg:hidden shadow-[0_-4px_16px_rgba(24,24,27,0.06)]"
+          >
+            {ADMIN_NAV_ITEMS.filter((item) =>
+              ["/admin", "/admin/scanner", "/admin/students", "/admin/reports"].includes(item.href)
+            ).map((item) => {
+              const active = pathname === item.href;
+              const Icon = item.icon;
+              const shortLabel =
+                item.href === "/admin"
+                  ? "Live"
+                  : item.href === "/admin/scanner"
+                    ? "Scan"
+                    : item.href === "/admin/students"
+                      ? "Students"
+                      : "Reports";
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={`flex min-h-[44px] flex-col items-center justify-center rounded-md px-1 text-[11px] font-label transition ${
+                    active
+                      ? "bg-light-primary-soft text-light-on-primary-soft font-semibold"
+                      : "text-light-on-surface-variant hover:bg-light-surface-subtle"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span className="truncate max-w-full">{shortLabel}</span>
+                </Link>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="flex min-h-[44px] flex-col items-center justify-center rounded-md px-1 text-[11px] font-label text-light-on-surface-variant hover:bg-light-surface-subtle transition"
+            >
+              <Menu className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate max-w-full">More</span>
+            </button>
+          </nav>
         </div>
       </div>
 
@@ -751,7 +815,7 @@ function AdminShellInner({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 rounded-md border border-light-primary/30 bg-charcoal px-4 py-2.5 text-xs font-semibold text-white shadow-lg"
+          className="fixed bottom-20 right-4 z-50 rounded-md border border-light-primary/30 bg-charcoal px-4 py-2.5 text-xs font-semibold text-white shadow-lg lg:bottom-5 lg:right-5"
         >
           {toastText}
         </div>

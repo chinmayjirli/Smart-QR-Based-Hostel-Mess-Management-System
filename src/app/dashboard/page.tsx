@@ -117,7 +117,12 @@ export default function StudentDashboardPage() {
   const loadProfile = useCallback(async () => {
     setCheckingStatus(true);
     try {
-      const res = await fetch("/api/student/profile");
+      const today = toIstDateString();
+      const [res, menuRes, mealsRes] = await Promise.all([
+        fetch("/api/student/profile"),
+        fetch("/api/student/menu?days=2"),
+        fetch("/api/student/meals?days=2"),
+      ]);
       if (res.status === 401) {
         clearAllAccountOfflineData();
         setOfflineSnapshotAt(null);
@@ -155,11 +160,6 @@ export default function StudentDashboardPage() {
 
       if (json.approvalStatus === ApprovalStatus.APPROVED) {
         setQrRefreshKey((k) => k + 1);
-        const today = toIstDateString();
-        const [menuRes, mealsRes] = await Promise.all([
-          fetch("/api/student/menu?days=2"),
-          fetch("/api/student/meals?days=2"),
-        ]);
         let loadedTodayMenu: TodayMenuMeal[] = [];
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { days?: Array<{ meals?: TodayMenuMeal[] }> };
@@ -1033,7 +1033,7 @@ export default function StudentDashboardPage() {
                               setManualMenuOverride(true);
                               setActiveMenuTab(m);
                             }}
-                            className={`relative px-2.5 py-0.5 rounded font-label text-label-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            className={`relative min-h-[38px] sm:min-h-0 px-3 py-1 sm:py-0.5 rounded font-label text-label-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               selected
                                 ? "text-light-on-surface"
                                 : "text-light-on-surface-variant hover:text-light-on-surface"

@@ -4,7 +4,11 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/auth/session";
 import { handleApiError } from "@/lib/errors";
 import { istDateStringSchema } from "@/lib/validation/admin";
-import { generateReport, getSpecialReports } from "@/services/report.service";
+import {
+  generateReport,
+  getSpecialReports,
+  resolveReportRangeDates,
+} from "@/services/report.service";
 
 export const dynamic = "force-dynamic";
 
@@ -25,13 +29,21 @@ export async function GET(req: NextRequest) {
       endDate: req.nextUrl.searchParams.get("endDate") || undefined,
     });
 
-    const report = await generateReport({
-      range: parsed.range,
-      view: parsed.view,
-      customStart: parsed.startDate,
-      customEnd: parsed.endDate,
-    });
-    const special = await getSpecialReports(report.startDate, report.endDate);
+    const { startDate, endDate } = resolveReportRangeDates(
+      parsed.range,
+      parsed.startDate,
+      parsed.endDate
+    );
+
+    const [report, special] = await Promise.all([
+      generateReport({
+        range: parsed.range,
+        view: parsed.view,
+        customStart: parsed.startDate,
+        customEnd: parsed.endDate,
+      }),
+      getSpecialReports(startDate, endDate),
+    ]);
 
     return NextResponse.json({ report, special });
   } catch (err) {

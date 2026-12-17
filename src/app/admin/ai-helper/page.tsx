@@ -3,13 +3,34 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { MealType, RecommendationStatus } from "@prisma/client";
 import { Calculator, Scale, Utensils } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { MotionConfig } from "motion/react";
 import { AiOverviewPanel } from "@/components/admin/ai/ai-overview-panel";
 import { ApprovalReviewPanel } from "@/components/admin/ai/approval-review-panel";
-import { FoodWastePanel } from "@/components/admin/ai/food-waste-panel";
-import { IngredientPlanningPanel } from "@/components/admin/ai/ingredient-planning-panel";
 import { MealRecommendationsPanel } from "@/components/admin/ai/meal-recommendations-panel";
+
+const IngredientPlanningPanel = dynamic(
+  () =>
+    import("@/components/admin/ai/ingredient-planning-panel").then(
+      (mod) => mod.IngredientPlanningPanel
+    ),
+  {
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-lg border border-[#E8B89D] bg-white" />
+    ),
+  }
+);
+
+const FoodWastePanel = dynamic(
+  () =>
+    import("@/components/admin/ai/food-waste-panel").then((mod) => mod.FoodWastePanel),
+  {
+    loading: () => (
+      <div className="h-64 animate-pulse rounded-lg border border-[#E8B89D] bg-white" />
+    ),
+  }
+);
 import type {
   AiRecommendationDto,
   AuthoritativeCalculationResponseDto,
@@ -376,8 +397,8 @@ export default function AdminAiHelperPage() {
                   onClick={() => setActiveTab(tab.id)}
                   className={
                     selected
-                      ? "inline-flex items-center gap-1.5 rounded-md bg-[#243447] px-3.5 py-2 text-xs font-semibold text-white shadow-sm"
-                      : "inline-flex items-center gap-1.5 rounded-md border border-[#E8B89D] bg-white px-3.5 py-2 text-xs font-medium text-[#243447] hover:bg-[#F3E8D5]/60"
+                      ? "inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-md bg-[#243447] px-3.5 py-2 text-xs font-semibold text-white shadow-sm"
+                      : "inline-flex min-h-[40px] sm:min-h-0 items-center gap-1.5 rounded-md border border-[#E8B89D] bg-white px-3.5 py-2 text-xs font-medium text-[#243447] hover:bg-[#F3E8D5]/60"
                   }
                 >
                   <Icon className="h-3.5 w-3.5" aria-hidden="true" />

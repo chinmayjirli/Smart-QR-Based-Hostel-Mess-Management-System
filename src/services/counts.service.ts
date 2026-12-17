@@ -8,8 +8,11 @@ import {
 import { prisma } from "@/lib/db/prisma";
 import { addIstDays } from "@/lib/time/ist";
 import {
+  buildMealScheduleFromSetting,
   computePlanLifecycleState,
   getMealScheduleForDate,
+  type MealSettingValues,
+  resolveMealSettingFromList,
   selectEffectiveSubscription,
 } from "@/services/lifecycle.service";
 
@@ -47,23 +50,45 @@ async function computeWalkInBuffer(mealDate: string, mealType: MealType): Promis
   return Math.ceil(total / Math.max(1, distinctDays));
 }
 
+export interface PreloadedMealCountContext {
+  approvedProfiles?: Array<{
+    id: string;
+    subscriptions: Array<{
+      startDate: string;
+      endDate: string;
+      graceDays: number;
+      status: SubscriptionStatus;
+    }>;
+  }>;
+  settingsDesc?: Array<MealSettingValues & { effectiveFrom: string }>;
+}
+
 export async function getMealCountsAndEnsureSnapshot(
   mealDate: string,
   mealType: MealType,
-  now: Date = new Date()
+  now: Date = new Date(),
+  preloaded?: PreloadedMealCountContext
 ): Promise<MealCountsSummary> {
-  const schedule = await getMealScheduleForDate(mealDate, mealType);
+  const schedule = preloaded?.settingsDesc
+    ? buildMealScheduleFromSetting(
+        mealDate,
+        mealType,
+        resolveMealSettingFromList(preloaded.settingsDesc, mealDate)
+      )
+    : await getMealScheduleForDate(mealDate, mealType);
   const cutoffPassed = now.getTime() >= schedule.cutoffUtc.getTime();
 
   const [approvedProfiles, cancellations, guestRows, existingSnapshot] = await Promise.all([
-    prisma.studentProfile.findMany({
-      where: { approvalStatus: ApprovalStatus.APPROVED },
-      include: {
-        subscriptions: {
-          where: { status: SubscriptionStatus.ACTIVE },
-        },
-      },
-    }),
+    preloaded?.approvedProfiles
+      ? Promise.resolve(preloaded.approvedProfiles)
+      : prisma.studentProfile.findMany({
+          where: { approvalStatus: ApprovalStatus.APPROVED },
+          include: {
+            subscriptions: {
+              where: { status: SubscriptionStatus.ACTIVE },
+            },
+          },
+        }),
     prisma.cancellation.findMany({
       where: { mealDate, mealType },
     }),

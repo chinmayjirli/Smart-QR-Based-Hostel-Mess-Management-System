@@ -302,8 +302,8 @@ function StudentShellInner({
       <StitchBackdropLayer mobileBg={mobileBg} desktopBg={desktopBg} />
 
       <div
-        className={`relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-5 lg:pt-6 gap-4 lg:gap-6 ${
-          approved ? "pb-24 md:pb-6" : "pb-6"
+        className={`relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-3.5 sm:pt-5 lg:pt-6 gap-4 lg:gap-6 ${
+          approved ? "pb-[calc(5.75rem+env(safe-area-inset-bottom))] md:pb-6" : "pb-6"
         }`}
       >
         {/* Top Brand & Navigation Header */}
@@ -328,13 +328,13 @@ function StudentShellInner({
             <div className="flex flex-col min-w-0">
               <span
                 data-design-text-token="headline-sm"
-                className="font-headline text-headline-sm text-light-on-surface leading-none mm-brand-settle"
+                className="font-headline text-base sm:text-headline-sm text-light-on-surface leading-none mm-brand-settle truncate"
               >
                 MessMate
               </span>
               <span
                 data-design-text-token="label-md"
-                className="font-label text-label-md text-light-on-surface-variant"
+                className="hidden min-[360px]:inline font-label text-label-sm sm:text-label-md text-light-on-surface-variant truncate"
               >
                 {approved ? "Student Portal" : "Hostel Mess Management"}
               </span>
@@ -400,27 +400,29 @@ function StudentShellInner({
           )}
 
           {approved ? (
-            <div className="flex items-center gap-gutter-xs lg:gap-gutter-sm shrink-0">
-              <ConnectionStatusPill
-                status={realtimeStatus}
-                onSyncClick={() => void syncNow()}
-                compact
-              />
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0">
+              <span className="hidden min-[375px]:inline-flex">
+                <ConnectionStatusPill
+                  status={realtimeStatus}
+                  onSyncClick={() => void syncNow()}
+                  compact
+                />
+              </span>
 
               <motion.span
                 id="header-refund-badge"
                 role="status"
                 whileHover={{ y: -1 }}
                 transition={{ duration: 0.18, ease: MM_EASE }}
-                className={`inline-flex items-center gap-gutter-xs px-2.5 py-1 lg:px-3 lg:py-1.5 rounded-full bg-light-success-container text-light-on-success-container font-label text-label-md shrink-0 shadow-sm tabular-nums transition-all duration-300 ${
+                className={`inline-flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-light-success-container text-light-on-success-container font-label text-xs sm:text-label-md shrink-0 shadow-sm tabular-nums transition-all duration-300 ${
                   refundPulse ? "ring-2 ring-light-primary/40 scale-[1.03]" : ""
                 }`}
               >
-                <span className="material-symbols-outlined text-body-md" aria-hidden="true">
+                <span className="material-symbols-outlined text-sm sm:text-body-md" aria-hidden="true">
                   account_balance_wallet
                 </span>
                 <span>
-                  Refund:{" "}
+                  <span className="hidden sm:inline">Refund: </span>
                   <AnimatedValueTransition valueKey={liveRefundPaise ?? 0}>
                     {liveRefundPaise !== undefined ? formatInr(liveRefundPaise) : "₹0"}
                   </AnimatedValueTransition>
@@ -544,18 +546,20 @@ function StudentShellInner({
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={handleLogout}
-                className="inline-flex items-center justify-center px-2.5 py-1.5 md:px-gutter-md md:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-xs md:text-label-md shrink-0 shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex h-9 items-center justify-center px-2.5 md:px-gutter-md md:h-auto md:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-xs md:text-label-md shrink-0 shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span>Sign out</span>
               </motion.button>
             </div>
           ) : (
-            <div className="flex items-center gap-gutter-xs lg:gap-gutter-sm shrink-0">
-              <ConnectionStatusPill
-                status={realtimeStatus}
-                onSyncClick={() => void syncNow()}
-                compact
-              />
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <span className="hidden min-[375px]:inline-flex">
+                <ConnectionStatusPill
+                  status={realtimeStatus}
+                  onSyncClick={() => void syncNow()}
+                  compact
+                />
+              </span>
               <Link
                 href="/"
                 className="inline-flex items-center gap-gutter-xs px-3 py-1.5 lg:px-gutter-md lg:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-md lg:text-label-lg shrink-0 shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low active:scale-[0.98]"

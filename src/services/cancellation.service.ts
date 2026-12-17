@@ -13,12 +13,13 @@ import { generateOpaqueToken } from "@/lib/security/crypto";
 import { adminChannel, broadcastStudentsChannel, studentChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
 import { addIstDays, diffIstDays, getIstMonthBounds, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
-import { settingsRepository } from "@/repositories/settings.repository";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
+  buildMealScheduleFromSetting,
   canBypassCutoffForDemo,
   computePlanLifecycleState,
   getMealScheduleForDate,
+  resolveMealSettingFromList,
   selectEffectiveSubscription,
 } from "@/services/lifecycle.service";
 import { createAdminNotificationsInTx, sendNotification } from "@/services/notification.service";
@@ -1267,14 +1268,16 @@ export async function getStudentMealsWorkspaceData(
   });
   if (!profile) throw new NotFoundError("Student profile not found.");
 
-  const [dailyMenuItems, refundBalance, platesSavedThisMonth, effectiveSetting] = await Promise.all([
+  const [dailyMenuItems, refundBalance, platesSavedThisMonth, allMealSettings] = await Promise.all([
     prisma.menuItem.findMany({
       where: { mealDate: { gte: startDate, lte: endDate } },
       select: { mealDate: true, mealType: true, isMealClosed: true, closedReason: true },
     }),
     getStudentRefundBalancePaise(profile.id),
     countPlatesSavedInIstMonth(profile.id, now),
-    settingsRepository.findEffectiveMealSetting(todayIst),
+    prisma.mealSetting.findMany({
+      orderBy: { effectiveFrom: "desc" },
+    }),
   ]);
 
   const cancelMap = new Map(profile.cancellations.map((c) => [`${c.mealDate}:${c.mealType}`, c]));
@@ -1285,6 +1288,7 @@ export async function getStudentMealsWorkspaceData(
     selectEffectiveSubscription(profile.subscriptions, todayIst),
     todayIst
   );
+  const effectiveSetting = resolveMealSettingFromList(allMealSettings, todayIst);
 
   const meals = [];
   for (let i = 0; i < clampedDays; i++) {
@@ -1295,9 +1299,10 @@ export async function getStudentMealsWorkspaceData(
       currentLifecycle.canCancel &&
       Boolean(effectiveSub) &&
       (dateLifecycle.canCancel || mealDate <= effectiveSub!.endDate);
+    const dateSetting = resolveMealSettingFromList(allMealSettings, mealDate);
 
     for (const mealType of ALL_MEALS) {
-      const schedule = await getMealScheduleForDate(mealDate, mealType);
+      const schedule = buildMealScheduleFromSetting(mealDate, mealType, dateSetting);
       const cancel = cancelMap.get(`${mealDate}:${mealType}`);
       const closedInfo = menuClosedMap.get(`${mealDate}:${mealType}`);
       const isCancelled = cancel?.status === CancellationStatus.CANCELLED;

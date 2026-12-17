@@ -162,7 +162,7 @@ export default function StudentMenuPage() {
                       setWeekOffset(idx);
                       if (slice[0]) setSelectedDate(slice[0].mealDate);
                     }}
-                    className={`relative px-2.5 py-1 rounded font-label text-label-sm transition-colors duration-200 ${
+                    className={`relative min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:py-1 rounded font-label text-label-sm transition-colors duration-200 ${
                       active
                         ? "text-light-on-primary"
                         : "bg-light-surface-subtle text-light-on-surface-variant border border-light-outline-variant hover:text-light-on-surface"

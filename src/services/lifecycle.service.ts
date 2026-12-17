@@ -40,23 +40,51 @@ export interface MealScheduleWindow {
   maxGuestsPerHostPerMeal: number;
 }
 
-export async function getMealScheduleForDate(
+export interface MealSettingValues {
+  effectiveFrom?: string;
+  breakfastStartMin: number;
+  breakfastEndMin: number;
+  lunchStartMin: number;
+  lunchEndMin: number;
+  dinnerStartMin: number;
+  dinnerEndMin: number;
+  cutoffMinutesBefore: number;
+  guestCutoffMinutesBefore: number;
+  maxGuestsPerHostPerMeal: number;
+  refundValuePaise: number;
+  guestMealFeePaise: number;
+}
+
+const DEFAULT_MEAL_SETTING_VALUES: MealSettingValues = {
+  breakfastStartMin: 450,
+  breakfastEndMin: 630,
+  lunchStartMin: 750,
+  lunchEndMin: 900,
+  dinnerStartMin: 1200,
+  dinnerEndMin: 1290,
+  cutoffMinutesBefore: 240,
+  guestCutoffMinutesBefore: 120,
+  maxGuestsPerHostPerMeal: 3,
+  refundValuePaise: 4000,
+  guestMealFeePaise: 6000,
+};
+
+export function resolveMealSettingFromList<T extends { effectiveFrom: string }>(
+  settingsDesc: T[],
+  mealDate: string
+): T | null {
+  for (const s of settingsDesc) {
+    if (s.effectiveFrom <= mealDate) return s;
+  }
+  return null;
+}
+
+export function buildMealScheduleFromSetting(
   mealDate: string,
-  mealType: MealType
-): Promise<MealScheduleWindow> {
-  const setting = (await settingsRepository.findEffectiveMealSetting(mealDate)) ?? {
-    breakfastStartMin: 450,
-    breakfastEndMin: 630,
-    lunchStartMin: 750,
-    lunchEndMin: 900,
-    dinnerStartMin: 1200,
-    dinnerEndMin: 1290,
-    cutoffMinutesBefore: 240,
-    guestCutoffMinutesBefore: 120,
-    maxGuestsPerHostPerMeal: 3,
-    refundValuePaise: 4000,
-    guestMealFeePaise: 6000,
-  };
+  mealType: MealType,
+  rawSetting: MealSettingValues | null | undefined
+): MealScheduleWindow {
+  const setting = rawSetting ?? DEFAULT_MEAL_SETTING_VALUES;
 
   let startMinutes = setting.breakfastStartMin;
   let endMinutes = setting.breakfastEndMin;
@@ -85,6 +113,14 @@ export async function getMealScheduleForDate(
     guestMealFeePaise: setting.guestMealFeePaise,
     maxGuestsPerHostPerMeal: setting.maxGuestsPerHostPerMeal,
   };
+}
+
+export async function getMealScheduleForDate(
+  mealDate: string,
+  mealType: MealType
+): Promise<MealScheduleWindow> {
+  const setting = await settingsRepository.findEffectiveMealSetting(mealDate);
+  return buildMealScheduleFromSetting(mealDate, mealType, setting);
 }
 
 export async function getOpenMealWindowForScanner(now: Date = new Date()): Promise<{
@@ -182,21 +218,38 @@ export function computePlanLifecycleState(
 /**
  * Emits idempotent 5/3/1-day expiry reminders and post-grace expiry notices on read.
  */
+export interface PreloadedLifecycleProfile {
+  id: string;
+  userId: string;
+  approvalStatus: ApprovalStatus;
+  user: { name: string; email: string };
+  subscriptions: Array<{
+    startDate: string;
+    endDate: string;
+    graceDays: number;
+    status: SubscriptionStatus;
+    planType: PlanType;
+  }>;
+}
+
 export async function evaluateAndNotifyStudentLifecycle(
   studentProfileId: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  preloadedProfile?: PreloadedLifecycleProfile
 ) {
   const todayIst = toIstDateString(now);
-  const profile = await prisma.studentProfile.findUnique({
-    where: { id: studentProfileId },
-    include: {
-      user: true,
-      subscriptions: {
-        where: { status: SubscriptionStatus.ACTIVE },
-        orderBy: { endDate: "desc" },
+  const profile =
+    preloadedProfile ??
+    (await prisma.studentProfile.findUnique({
+      where: { id: studentProfileId },
+      include: {
+        user: true,
+        subscriptions: {
+          where: { status: SubscriptionStatus.ACTIVE },
+          orderBy: { endDate: "desc" },
+        },
       },
-    },
-  });
+    }));
 
   if (!profile) throw new NotFoundError("Student profile not found.");
   const activeSub = selectEffectiveSubscription(profile.subscriptions, todayIst);

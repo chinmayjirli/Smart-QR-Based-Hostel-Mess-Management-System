@@ -1,16 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Legend,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import dynamic from "next/dynamic";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
 import { Alert } from "@/components/ui/alert";
@@ -18,6 +9,19 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatInr } from "@/lib/money/paise";
+
+const ReportsAttendanceChart = dynamic(
+  () =>
+    import("@/components/admin/reports-attendance-chart").then(
+      (mod) => mod.ReportsAttendanceChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-72 w-full animate-pulse rounded-md bg-light-surface-subtle sm:h-80" />
+    ),
+  }
+);
 import { selectReportChartRows } from "@/lib/reports/insights";
 import { addIstDays, toIstDateString } from "@/lib/time/ist";
 
@@ -207,8 +211,8 @@ export default function AdminReportsPage() {
                 onClick={() => setRange(val)}
                 className={
                   range === val
-                    ? "px-3 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-xs font-semibold shadow-sm"
-                    : "px-3 py-1.5 rounded text-light-on-surface-variant font-label text-xs font-medium hover:bg-light-surface"
+                    ? "min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded bg-light-primary text-light-on-primary font-label text-xs font-semibold shadow-sm"
+                    : "min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded text-light-on-surface-variant font-label text-xs font-medium hover:bg-light-surface"
                 }
               >
                 {label}
@@ -267,6 +271,14 @@ export default function AdminReportsPage() {
         </div>
 
         {error && <Alert variant="destructive">{error}</Alert>}
+
+        {!data && !error && (
+          <div className="space-y-4">
+            <div className="h-32 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+            <div className="h-72 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+            <div className="h-56 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+          </div>
+        )}
 
         {data && (
           <>
@@ -379,38 +391,7 @@ export default function AdminReportsPage() {
                     No data rows available to chart for this range.
                   </p>
                 ) : (
-                  <div className="h-80 w-full min-w-0" data-testid="reports-bar-chart">
-                    <ResponsiveContainer width="100%" height={300}>
-                      <BarChart
-                        data={chartRows}
-                        margin={{ top: 12, right: 16, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" />
-                        <XAxis
-                          dataKey="label"
-                          tick={{ fontSize: 11 }}
-                          interval="preserveStartEnd"
-                          angle={view === "student" ? -20 : 0}
-                          textAnchor={view === "student" ? "end" : "middle"}
-                          height={view === "student" ? 56 : 30}
-                          tickFormatter={(val: string) =>
-                            view === "day" && /^\d{4}-\d{2}-\d{2}$/.test(val)
-                              ? val.slice(5)
-                              : val.length > 18
-                                ? `${val.slice(0, 16)}…`
-                                : val
-                          }
-                        />
-                        <YAxis allowDecimals={false} domain={[0, "auto"]} />
-                        <Tooltip />
-                        <Legend />
-                        <Bar dataKey="served" name="Served" fill="#1d855f" />
-                        <Bar dataKey="cancelled" name="Cancelled" fill="#f59e0b" />
-                        <Bar dataKey="noShow" name="No-Show" fill="#ef4444" />
-                        <Bar dataKey="guests" name="Guests" fill="#3b82f6" />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                  <ReportsAttendanceChart rows={chartRows} view={view} />
                 )}
               </CardContent>
             </Card>
@@ -422,7 +403,43 @@ export default function AdminReportsPage() {
                 </CardTitle>
               </CardHeader>
               <CardContent>
-                <div className="overflow-x-auto">
+                <div className="space-y-2 sm:hidden">
+                  {data.report.rows.map((r) => (
+                    <div
+                      key={r.key}
+                      className="rounded-md border border-light-outline-variant bg-light-surface-subtle p-3 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2 font-semibold text-light-on-surface">
+                        <span className="truncate">{r.label}</span>
+                        <span className="shrink-0 font-mono text-light-success tabular-nums">
+                          {formatInr(r.refundCreditPaise)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1.5 text-center font-mono text-[11px] tabular-nums">
+                        <div className="rounded bg-light-surface p-1 border border-light-outline-variant">
+                          <span className="block text-[10px] text-light-on-surface-variant">Booked</span>
+                          {r.booked}
+                        </div>
+                        <div className="rounded bg-light-surface p-1 border border-light-outline-variant">
+                          <span className="block text-[10px] text-light-on-surface-variant">Served</span>
+                          {r.served}
+                        </div>
+                        <div className="rounded bg-light-surface p-1 border border-light-outline-variant">
+                          <span className="block text-[10px] text-light-on-surface-variant">Cancel</span>
+                          {r.cancelled}
+                        </div>
+                        <div className="rounded bg-light-surface p-1 border border-light-outline-variant">
+                          <span className="block text-[10px] text-light-on-surface-variant">Guests</span>
+                          {r.guests}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="rounded-md border border-light-outline bg-muted/40 p-3 text-xs font-semibold">
+                    TOTAL: Booked {data.report.totals.booked} · Served {data.report.totals.served} · Cancelled {data.report.totals.cancelled} · {formatInr(data.report.totals.refundCreditPaise)}
+                  </div>
+                </div>
+                <div className="hidden overflow-x-auto sm:block">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b text-muted-foreground">

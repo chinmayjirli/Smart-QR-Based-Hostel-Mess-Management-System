@@ -60,31 +60,62 @@ export default function AdminAuditLogPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
+            <div className="space-y-2.5 md:hidden">
+              {logs.map((log) => (
+                <div
+                  key={log.id}
+                  className="rounded-md border border-light-outline-variant bg-light-surface-subtle p-3 text-xs space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-light-on-surface">{log.action}</span>
+                    <span className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                      {formatIstDateTime(new Date(log.createdAt))}
+                    </span>
+                  </div>
+                  <p className="text-light-on-surface-variant">
+                    {log.actor ? `${log.actor.name} (${log.actorRole})` : log.actorRole} ·{" "}
+                    <span className="font-mono">
+                      {log.targetType}:{log.targetId.slice(0, 10)}
+                    </span>
+                  </p>
+                  {Boolean(log.beforeJson || log.afterJson) && (
+                    <p className="break-all font-mono text-[11px] text-muted-foreground">
+                      {log.beforeJson ? `before=${JSON.stringify(log.beforeJson)} ` : ""}
+                      {log.afterJson ? `after=${JSON.stringify(log.afterJson)}` : ""}
+                    </p>
+                  )}
+                </div>
+              ))}
+              {logs.length === 0 && (
+                <p className="py-6 text-center text-muted-foreground">No audit entries yet.</p>
+              )}
+            </div>
+
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full table-fixed border-collapse text-left text-xs">
                 <thead>
                   <tr className="border-b text-muted-foreground">
-                    <th className="py-2 pr-3">When (IST)</th>
-                    <th className="py-2 pr-3">Actor</th>
-                    <th className="py-2 pr-3">Action</th>
-                    <th className="py-2 pr-3">Target</th>
+                    <th className="w-36 py-2 pr-3">When (IST)</th>
+                    <th className="w-36 py-2 pr-3">Actor</th>
+                    <th className="w-40 py-2 pr-3">Action</th>
+                    <th className="w-36 py-2 pr-3">Target</th>
                     <th className="py-2 pr-3">Details (Before / After)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logs.map((log) => (
                     <tr key={log.id} className="border-b align-top">
-                      <td className="py-2 pr-3 whitespace-nowrap">
+                      <td className="py-2 pr-3 break-words tabular-nums">
                         {formatIstDateTime(new Date(log.createdAt))}
                       </td>
-                      <td className="py-2 pr-3">
+                      <td className="py-2 pr-3 break-words">
                         {log.actor ? `${log.actor.name} (${log.actorRole})` : log.actorRole}
                       </td>
-                      <td className="py-2 pr-3 font-medium">{log.action}</td>
-                      <td className="py-2 pr-3">
+                      <td className="py-2 pr-3 font-medium break-words">{log.action}</td>
+                      <td className="py-2 pr-3 break-all">
                         {log.targetType}:{log.targetId.slice(0, 10)}
                       </td>
-                      <td className="py-2 pr-3 font-mono text-[11px] text-muted-foreground">
+                      <td className="py-2 pr-3 font-mono text-[11px] text-muted-foreground break-all">
                         {log.beforeJson ? `before=${JSON.stringify(log.beforeJson)} ` : ""}
                         {log.afterJson ? `after=${JSON.stringify(log.afterJson)}` : ""}
                       </td>

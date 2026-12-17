@@ -29,7 +29,7 @@ export function HeroFoodArtwork() {
     >
       {/* Gentle ambient crimson radial glow */}
       <motion.div
-        className="absolute -top-16 -right-12 h-52 w-52 rounded-full bg-light-primary-soft/65 blur-2xl"
+        className="absolute -top-10 right-0 h-40 w-40 rounded-full bg-light-primary-soft/65 blur-2xl sm:-top-12 sm:h-48 sm:w-48"
         animate={{ scale: [1, 1.08, 1], opacity: [0.45, 0.7, 0.45] }}
         transition={{ duration: 7.5, repeat: Infinity, ease: "easeInOut" }}
       />

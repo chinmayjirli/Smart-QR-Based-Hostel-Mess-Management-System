@@ -18,7 +18,7 @@ export async function getOwnStudentPortalData(userId: string) {
 
   const [{ lifecycle }, refundBalance, photoThumbUrl, plans, unreadNotifications] =
     await Promise.all([
-      evaluateAndNotifyStudentLifecycle(profile.id),
+      evaluateAndNotifyStudentLifecycle(profile.id, new Date(), profile),
       getStudentRefundBalancePaise(profile.id),
       createSignedPhotoUrl(profile.photoThumbPath, 300),
       planRepository.listAll(),

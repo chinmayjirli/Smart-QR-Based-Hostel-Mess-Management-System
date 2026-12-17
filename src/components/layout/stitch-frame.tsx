@@ -11,20 +11,18 @@ export function StitchBackdropLayer({
 }) {
   return (
     <>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={mobileBg}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-80 lg:hidden"
-      />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={desktopBg}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none select-none hidden lg:block absolute inset-0 w-full h-full object-cover opacity-80"
-      />
+      <picture className="pointer-events-none select-none absolute inset-0 block w-full h-full">
+        <source media="(min-width: 1024px)" srcSet={desktopBg} />
+        <img
+          src={mobileBg}
+          alt=""
+          aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          fetchPriority="low"
+          className="w-full h-full object-cover opacity-80"
+        />
+      </picture>
       <div
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-light-surface/80 via-light-surface/55 to-light-surface/65"
         aria-hidden="true"

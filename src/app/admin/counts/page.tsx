@@ -165,7 +165,30 @@ export default function AdminCountsPage() {
             <CardTitle className="text-base">Daily Serving List ({servingList.length})</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            <div className="space-y-2.5 sm:hidden">
+              {servingList.map((row) => (
+                <div
+                  key={row.studentProfileId}
+                  className="rounded-md border border-light-outline-variant bg-light-surface-subtle p-3 text-xs space-y-1.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-light-on-surface">
+                      {row.name} ({row.messId ?? "—"})
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant={row.isCancelled ? "destructive" : "success"}>
+                        {row.statusLabel}
+                      </Badge>
+                      {row.isLateChange && <Badge variant="warning">late change</Badge>}
+                    </div>
+                  </div>
+                  <p className="font-mono text-[11px] text-light-on-surface-variant tabular-nums">
+                    USN: {row.usn ?? "—"} · Room {row.roomNumber}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="hidden overflow-x-auto sm:block">
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b text-muted-foreground">

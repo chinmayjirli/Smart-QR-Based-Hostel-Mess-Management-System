@@ -150,13 +150,17 @@ export async function generateReport(input: {
 
   // Compute booked student-meals accurately over subscription date overlaps (clipped to endDate <= todayIst or range)
   const daySpan = diffIstDays(startDate, endDate) + 1;
+  const dayStrings = Array.from({ length: Math.max(0, daySpan) }, (_, i) =>
+    addIstDays(startDate, i)
+  );
   for (const profile of profiles) {
+    const intervals = profile.subscriptions.map((s) => ({
+      startDate: s.startDate,
+      graceEndDate: addIstDays(s.endDate, s.graceDays),
+    }));
     let activeDaysInRange = 0;
-    for (let i = 0; i < daySpan; i++) {
-      const d = addIstDays(startDate, i);
-      const covered = profile.subscriptions.some(
-        (s) => s.startDate <= d && d <= addIstDays(s.endDate, s.graceDays)
-      );
+    for (const d of dayStrings) {
+      const covered = intervals.some((s) => s.startDate <= d && d <= s.graceEndDate);
       if (covered) {
         activeDaysInRange++;
         if (input.view === "day") {
@@ -270,7 +274,7 @@ export async function getSpecialReports(
   endDate: string,
   todayIst: string = toIstDateString()
 ) {
-  const [guestRows, recorders, profiles] = await Promise.all([
+  const [guestRows, profiles] = await Promise.all([
     prisma.guest.findMany({
       where: { mealDate: { gte: startDate, lte: endDate } },
       include: {
@@ -283,7 +287,6 @@ export async function getSpecialReports(
       },
       orderBy: [{ mealDate: "desc" }, { createdAt: "desc" }],
     }),
-    prisma.user.findMany({ select: { id: true, name: true, role: true } }),
     prisma.studentProfile.findMany({
       where: { approvalStatus: ApprovalStatus.APPROVED },
       include: {
@@ -294,6 +297,14 @@ export async function getSpecialReports(
     }),
   ]);
 
+  const recordedByIds = Array.from(new Set(guestRows.map((g) => g.recordedById).filter(Boolean)));
+  const recorders =
+    recordedByIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: recordedByIds } },
+          select: { id: true, name: true, role: true },
+        })
+      : [];
   const recorderMap = new Map(recorders.map((u) => [u.id, `${u.name} (${u.role})`]));
 
   const guestPayments = guestRows.map((g) => ({
@@ -368,7 +379,7 @@ export async function getAdminDashboardSummary(now: Date = new Date()) {
     rejectedStudentsCount,
     suspendedStudentsCount,
     unreadComplaintsCount,
-    todayCounts,
+    settingsDesc,
   ] = await Promise.all([
     prisma.studentProfile.findMany({
       where: { approvalStatus: ApprovalStatus.PENDING },
@@ -385,11 +396,22 @@ export async function getAdminDashboardSummary(now: Date = new Date()) {
     prisma.studentProfile.count({ where: { approvalStatus: ApprovalStatus.REJECTED } }),
     prisma.studentProfile.count({ where: { approvalStatus: ApprovalStatus.SUSPENDED } }),
     prisma.complaint.count({ where: { isReadByAdmin: false } }),
-    Promise.all([
-      getMealCountsAndEnsureSnapshot(todayIst, MealType.BREAKFAST, now),
-      getMealCountsAndEnsureSnapshot(todayIst, MealType.LUNCH, now),
-      getMealCountsAndEnsureSnapshot(todayIst, MealType.DINNER, now),
-    ]),
+    prisma.mealSetting.findMany({ orderBy: { effectiveFrom: "desc" } }),
+  ]);
+
+  const todayCounts = await Promise.all([
+    getMealCountsAndEnsureSnapshot(todayIst, MealType.BREAKFAST, now, {
+      approvedProfiles,
+      settingsDesc,
+    }),
+    getMealCountsAndEnsureSnapshot(todayIst, MealType.LUNCH, now, {
+      approvedProfiles,
+      settingsDesc,
+    }),
+    getMealCountsAndEnsureSnapshot(todayIst, MealType.DINNER, now, {
+      approvedProfiles,
+      settingsDesc,
+    }),
   ]);
 
   const pendingOver24hCount = pendingProfiles.filter((p) =>

@@ -326,6 +326,22 @@ export default function AdminApprovalQueuePage() {
           </div>
         </header>
 
+        {!dashboard && loading && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-gutter-md lg:grid-cols-4">
+              <div className="h-20 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+              <div className="h-20 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+              <div className="h-20 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+              <div className="h-20 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+            </div>
+            <div className="grid grid-cols-1 gap-gutter-md lg:grid-cols-3">
+              <div className="h-44 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+              <div className="h-44 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+              <div className="h-44 animate-pulse rounded-md border border-light-outline-variant bg-light-surface" />
+            </div>
+          </div>
+        )}
+
         {dashboard && (
           <>
             {/* Student Registry Summary Strip (Database-Driven) */}

@@ -45,6 +45,7 @@ export default function AdminStudentsPage() {
   const PAGE_SIZE = 15;
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [loadingStudents, setLoadingStudents] = useState(true);
 
   const [emailModalStudentId, setEmailModalStudentId] = useState<string | null>(null);
   const [newEmail, setNewEmail] = useState("");
@@ -66,18 +67,23 @@ export default function AdminStudentsPage() {
   } | null>(null);
 
   const loadStudents = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (statusFilter) params.set("status", statusFilter);
-    if (search.trim()) params.set("search", search.trim());
+    setLoadingStudents(true);
+    try {
+      const params = new URLSearchParams();
+      if (statusFilter) params.set("status", statusFilter);
+      if (search.trim()) params.set("search", search.trim());
 
-    const res = await fetch(`/api/admin/students?${params.toString()}`);
-    if (res.status === 401 || res.status === 403) {
-      router.push("/admin/login");
-      return;
+      const res = await fetch(`/api/admin/students?${params.toString()}`);
+      if (res.status === 401 || res.status === 403) {
+        router.push("/admin/login");
+        return;
+      }
+      const json = (await res.json()) as { students?: StudentRow[] };
+      setStudents(json.students ?? []);
+      setPage(1);
+    } finally {
+      setLoadingStudents(false);
     }
-    const json = (await res.json()) as { students?: StudentRow[] };
-    setStudents(json.students ?? []);
-    setPage(1);
   }, [router, search, statusFilter]);
 
   useEffect(() => {
@@ -264,15 +270,15 @@ export default function AdminStudentsPage() {
           </span>
         </header>
 
-        <div className="flex flex-wrap gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <Input
-            className="max-w-xs"
+            className="w-full sm:max-w-xs"
             placeholder="Search name, USN, MESS ID..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
           <select
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm"
+            className="h-10 w-full sm:w-auto rounded-md border border-input bg-background px-3 text-sm"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
           >
@@ -288,6 +294,13 @@ export default function AdminStudentsPage() {
         {message && <Alert variant="success">{message}</Alert>}
 
         <div className="grid gap-4">
+          {loadingStudents && students.length === 0 && (
+            <div className="space-y-4">
+              <div className="h-32 animate-pulse rounded-lg border border-light-outline-variant bg-light-surface" />
+              <div className="h-32 animate-pulse rounded-lg border border-light-outline-variant bg-light-surface" />
+              <div className="h-32 animate-pulse rounded-lg border border-light-outline-variant bg-light-surface" />
+            </div>
+          )}
           {students.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((s) => (
             <Card key={s.id}>
               <CardHeader className="pb-3">

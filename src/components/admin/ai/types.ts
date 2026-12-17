@@ -136,3 +136,97 @@ export interface AuthoritativeCalculationResponseDto {
   }>;
   calculatedAt: string;
 }
+
+export type DailyMealPlanningStatus = "Planned" | "Pending" | "Not Planned" | "Closed";
+
+export interface DailyMealOverviewSlot {
+  mealDate: string;
+  mealType: MealType;
+  label: string;
+  timingLabel: string;
+  source: string;
+  dishes: string[];
+  isPublished: boolean;
+  isMealClosed: boolean;
+  closedReason: string | null;
+  studentCount: number | null;
+  planningStatus: DailyMealPlanningStatus;
+  relatedRecommendation: AiRecommendationDto | null;
+  calculation: AuthoritativeCalculationResponseDto | null;
+}
+
+export interface WasteAnalyticsOverviewDto {
+  range: {
+    startDate: string;
+    endDate: string;
+    totalDays: number;
+    totalMealSlotsInRange: number;
+    loggedMealSlots: number;
+    unloggedMealSlots: number;
+    zeroLeftoverSlots: number;
+  };
+  hasSufficientTrendData: boolean;
+  statusMessage: string | null;
+  totals: {
+    totalPreparedServings: number;
+    totalServedServings: number;
+    totalLeftoverFoodKg: number;
+    comparableWeightSampleCount: number;
+    comparableLeftoverFoodKg: number;
+    comparablePreparedFoodKg: number;
+    weightWastePercentage: number | null;
+    wastePercentageUnavailableReason: string | null;
+  };
+  byMealType: Array<{
+    mealType: MealType;
+    loggedCount: number;
+    preparedServings: number;
+    servedServings: number;
+    leftoverFoodKg: number;
+    comparableWeightSampleCount: number;
+    weightWastePercentage: number | null;
+  }>;
+  trendSeries: Array<{
+    id: string;
+    mealDate: string;
+    mealType: MealType;
+    preparedServings: number;
+    servedServings: number;
+    leftoverFoodKg: number;
+    comparablePreparedKg: number | null;
+    weightWastePercentage: number | null;
+  }>;
+  historicalComparison: {
+    hasComparableBaseline: boolean;
+    message: string;
+    baselinePeriod: string | null;
+    currentPeriod: string | null;
+    baselineSampleSize: number;
+    currentSampleSize: number;
+    baselineWastePercentage: number | null;
+    currentWastePercentage: number | null;
+    changePercentagePoints: number | null;
+  };
+}
+
+export interface AiAssistantPartialAvailabilityDto {
+  menuAvailable: boolean;
+  recommendationsAvailable: boolean;
+  countsAvailable: boolean;
+  wasteAvailable: boolean;
+  warnings: string[];
+}
+
+export interface AiAssistantMessageDto {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  provider?: "GEMINI" | "NVIDIA";
+  model?: string;
+  groundedFacts?: string[];
+  missingDataNotes?: string | null;
+  suggestedFollowUps?: string[];
+  partialAvailability?: AiAssistantPartialAvailabilityDto;
+  dataAsOfIso?: string;
+  isError?: boolean;
+}

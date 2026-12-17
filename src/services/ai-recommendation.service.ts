@@ -44,6 +44,13 @@ export const generateRecommendationRequestSchema = z.object({
   mealDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "mealDate must be YYYY-MM-DD."),
   mealType: z.nativeEnum(MealType),
   targetDishToReplace: z.string().trim().min(1).max(100).optional().nullable(),
+  instructions: z
+    .string()
+    .trim()
+    .max(400, "Instructions cannot exceed 400 characters.")
+    .optional()
+    .nullable()
+    .transform((v) => (v && v.length > 0 ? v : null)),
 });
 
 export const reviewRecommendationRequestSchema = z.object({
@@ -188,6 +195,7 @@ export async function generateMealRecommendation(
     mealDate: string;
     mealType: MealType;
     targetDishToReplace?: string | null;
+    instructions?: string | null;
     ipAddress: string;
     now?: Date;
   },
@@ -204,6 +212,7 @@ export async function generateMealRecommendation(
     mealDate: input.mealDate,
     mealType: input.mealType,
     targetDishToReplace: input.targetDishToReplace ?? null,
+    instructions: input.instructions ?? null,
   });
 
   const now = input.now ?? new Date();
@@ -224,6 +233,7 @@ export async function generateMealRecommendation(
     menuSource: slot.menuSource,
     currentDishes: slot.currentDishes,
     targetDishToReplace: parsedReq.targetDishToReplace ?? null,
+    instructions: parsedReq.instructions ?? null,
     isMealClosed: slot.isMealClosed,
     authoritativeMealCount: slot.mealCountUsed,
     recentMenuWindow: slot.recentMenuWindow,

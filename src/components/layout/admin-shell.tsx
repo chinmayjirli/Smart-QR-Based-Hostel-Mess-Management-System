@@ -642,16 +642,29 @@ function AdminShellInner({
               </div>
             </div>
 
-            <div className="hidden lg:flex items-center gap-2">
-              <Link
-                href="/admin#approval-queue"
-                className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface-subtle px-3 py-1 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
-              >
-                <span>Pending Approvals</span>
-                <span className="rounded-full bg-light-primary px-2 py-0.5 text-[11px] font-bold text-light-on-primary tabular-nums">
-                  {pendingApprovalsCount}
-                </span>
-              </Link>
+            <div className="hidden lg:flex items-center gap-3">
+              {pathname === "/admin/ai-helper" ? (
+                <nav
+                  aria-label="Breadcrumb"
+                  className="flex items-center gap-2 text-[13px]"
+                >
+                  <Link href="/admin" className="text-[#526071] hover:text-[#243447] transition">
+                    Admin Panel
+                  </Link>
+                  <span className="text-[#526071]">/</span>
+                  <span className="font-semibold text-[#243447]">AI Helper</span>
+                </nav>
+              ) : (
+                <Link
+                  href="/admin#approval-queue"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-light-outline-variant bg-light-surface-subtle px-3 py-1 text-xs font-semibold text-light-on-surface hover:bg-light-surface-container-low"
+                >
+                  <span>Pending Approvals</span>
+                  <span className="rounded-full bg-light-primary px-2 py-0.5 text-[11px] font-bold text-light-on-primary tabular-nums">
+                    {pendingApprovalsCount}
+                  </span>
+                </Link>
+              )}
             </div>
 
             <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">

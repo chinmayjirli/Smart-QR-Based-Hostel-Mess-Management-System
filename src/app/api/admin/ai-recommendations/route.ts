@@ -50,6 +50,7 @@ export async function POST(req: NextRequest) {
       mealDate: parsed.mealDate,
       mealType: parsed.mealType,
       targetDishToReplace: parsed.targetDishToReplace,
+      instructions: parsed.instructions,
       ipAddress: extractClientIp(req.headers),
     });
 

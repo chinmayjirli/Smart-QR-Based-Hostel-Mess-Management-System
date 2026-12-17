@@ -93,9 +93,45 @@ test("student & admin portals stay free of horizontal overflow across 320px–19
     await adminPage.getByRole("button", { name: /Sign in to Admin Portal/i }).click();
     await adminPage.waitForURL("**/admin", { timeout: 25_000 });
 
-    for (const route of ["/admin", "/admin/counts", "/admin/reports", "/admin/students", "/admin/audit-log"]) {
+    for (const route of [
+      "/admin",
+      "/admin/ai-helper",
+      "/admin/counts",
+      "/admin/reports",
+      "/admin/students",
+      "/admin/audit-log",
+    ]) {
       await assertNoHorizontalOverflowAcrossViewports(adminPage, route);
     }
+
+    // Focused Desktop / Tablet / Mobile check for redesigned AI Meal Intelligence page
+    for (const vp of [
+      { width: 1366, height: 768 },
+      { width: 768, height: 1024 },
+      { width: 390, height: 844 },
+    ]) {
+      await adminPage.setViewportSize(vp);
+      await adminPage.goto("/admin/ai-helper", { waitUntil: "load" });
+      await expect(
+        adminPage.getByRole("heading", { name: "AI Meal Intelligence" })
+      ).toBeVisible({ timeout: 15_000 });
+      await expect(
+        adminPage.getByRole("heading", { name: /Today's Meal Overview/i })
+      ).toBeVisible();
+      await expect(
+        adminPage.getByRole("heading", { name: /MessMate AI Assistant/i })
+      ).toBeVisible();
+      const overflowPx = await adminPage.evaluate(
+        () => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+      );
+      expect(overflowPx, `/admin/ai-helper @ ${vp.width}x${vp.height}`).toBe(0);
+    }
+
+    await adminPage.getByTestId("btn-open-generate").click();
+    await expect(adminPage.getByRole("dialog")).toBeVisible();
+    await expect(adminPage.getByLabel(/Optional Instructions/i)).toBeVisible();
+    await adminPage.getByRole("button", { name: "Close modal" }).click();
+    await expect(adminPage.getByRole("dialog")).toBeHidden();
   } finally {
     await studentCtx.close();
     await adminCtx.close();

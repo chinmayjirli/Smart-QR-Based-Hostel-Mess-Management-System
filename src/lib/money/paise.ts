@@ -89,3 +89,38 @@ export function computeCappedRefundAddition(
   const remainingRoom = feePaidPaise - currentAccumulatedPaise;
   return Math.min(perMealRefundPaise, remainingRoom);
 }
+
+/**
+ * Computes the exact capped total refund and per-meal credit breakdown for a batch
+ * of candidate cancellations, matching cancellation.service.ts sequential cap math.
+ */
+export function computeSequentialCappedRefund(input: {
+  currentBalancePaise: number;
+  feePaidCapPaise: number;
+  perSlotEstimatedRefundPaise: number[];
+}): {
+  totalRefundPaise: number;
+  perSlotCreditsPaise: number[];
+  remainingCapPaise: number;
+} {
+  assertValidPaise(input.currentBalancePaise);
+  assertValidPaise(input.feePaidCapPaise);
+
+  let running = Math.min(input.currentBalancePaise, input.feePaidCapPaise);
+  const perSlotCreditsPaise: number[] = [];
+  let totalRefundPaise = 0;
+
+  for (const rawEstimate of input.perSlotEstimatedRefundPaise) {
+    const estimate = assertValidPaise(rawEstimate);
+    const credit = computeCappedRefundAddition(running, estimate, input.feePaidCapPaise);
+    perSlotCreditsPaise.push(credit);
+    running += credit;
+    totalRefundPaise += credit;
+  }
+
+  return {
+    totalRefundPaise,
+    perSlotCreditsPaise,
+    remainingCapPaise: Math.max(0, input.feePaidCapPaise - running),
+  };
+}

@@ -12,7 +12,8 @@ import { computeCappedRefundAddition } from "@/lib/money/paise";
 import { generateOpaqueToken } from "@/lib/security/crypto";
 import { adminChannel, broadcastStudentsChannel, studentChannel } from "@/lib/realtime/types";
 import { type Clock, resolveNow } from "@/lib/time/clock";
-import { addIstDays, diffIstDays, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
+import { addIstDays, diffIstDays, getIstMonthBounds, isStrictlyBefore, toIstDateString } from "@/lib/time/ist";
+import { settingsRepository } from "@/repositories/settings.repository";
 import { auditLogRepository } from "@/repositories/audit-log.repository";
 import {
   canBypassCutoffForDemo,
@@ -29,6 +30,46 @@ import {
 
 export const MAX_ADVANCE_CANCEL_DAYS = 30;
 const ALL_MEALS: MealType[] = [MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER];
+const MEAL_ORDER: Record<MealType, number> = {
+  [MealType.BREAKFAST]: 0,
+  [MealType.LUNCH]: 1,
+  [MealType.DINNER]: 2,
+};
+
+/**
+ * Counts only this student's active cancellations whose meal dates fall in the current IST month,
+ * explicitly excluding admin mess-closure rows and undone (UNCANCELLED) meals.
+ */
+export async function countPlatesSavedInIstMonth(
+  studentProfileId: string,
+  now: Date = new Date()
+): Promise<number> {
+  const { monthStartIst, monthEndIst } = getIstMonthBounds(now);
+  const [cancellations, closedMenuItems] = await Promise.all([
+    prisma.cancellation.findMany({
+      where: {
+        studentId: studentProfileId,
+        status: CancellationStatus.CANCELLED,
+        mealDate: { gte: monthStartIst, lte: monthEndIst },
+      },
+      select: { mealDate: true, mealType: true, reason: true },
+    }),
+    prisma.menuItem.findMany({
+      where: {
+        mealDate: { gte: monthStartIst, lte: monthEndIst },
+        isMealClosed: true,
+      },
+      select: { mealDate: true, mealType: true },
+    }),
+  ]);
+
+  const closedKeys = new Set(closedMenuItems.map((item) => `${item.mealDate}:${item.mealType}`));
+  return cancellations.filter(
+    (row) =>
+      !closedKeys.has(`${row.mealDate}:${row.mealType}`) &&
+      !(row.reason ?? "").startsWith("Meal closed:")
+  ).length;
+}
 
 export async function getStudentRefundBalancePaise(studentProfileId: string): Promise<{
   totalCreditPaise: number;
@@ -270,6 +311,301 @@ export async function cancelMealsForStudent(input: {
   }
 
   return results;
+}
+
+export interface CancelSlotRequest {
+  mealDate: string;
+  mealType: MealType;
+}
+
+export interface CancelledSlotResult {
+  mealDate: string;
+  mealType: MealType;
+  refundPaise: number;
+}
+
+export interface FailedSlotResult {
+  mealDate: string;
+  mealType: MealType;
+  code: string;
+  message: string;
+}
+
+export async function cancelMealSlotsForStudent(input: {
+  userId: string;
+  slots: CancelSlotRequest[];
+  ipAddress: string;
+  now?: Date;
+  clock?: Clock;
+}): Promise<{
+  cancelled: CancelledSlotResult[];
+  alreadyCancelled: CancelledSlotResult[];
+  failed: FailedSlotResult[];
+  refundBalancePaise: number;
+  feePaidCapPaise: number;
+  platesSavedThisMonth: number;
+}> {
+  const now = resolveNow(input.clock, input.now);
+  const todayIst = toIstDateString(now);
+  const maxDateIst = addIstDays(todayIst, MAX_ADVANCE_CANCEL_DAYS);
+
+  if (input.slots.length === 0) {
+    throw new BadRequestError("Select at least one meal to cancel.");
+  }
+
+  const profile = await prisma.studentProfile.findUnique({
+    where: { userId: input.userId },
+    include: {
+      user: { select: { name: true } },
+      subscriptions: {
+        where: { status: SubscriptionStatus.ACTIVE },
+        orderBy: { endDate: "desc" },
+      },
+    },
+  });
+
+  if (!profile) throw new NotFoundError("Student profile not found.");
+  if (profile.approvalStatus !== ApprovalStatus.APPROVED) {
+    throw new ForbiddenError("Only approved students can cancel meals.");
+  }
+
+  const uniqueSlotMap = new Map<string, CancelSlotRequest>();
+  for (const s of input.slots) {
+    const key = `${s.mealDate}:${s.mealType}`;
+    if (!uniqueSlotMap.has(key)) {
+      uniqueSlotMap.set(key, s);
+    }
+  }
+  const uniqueSlots = Array.from(uniqueSlotMap.values()).sort((a, b) =>
+    a.mealDate !== b.mealDate
+      ? a.mealDate.localeCompare(b.mealDate)
+      : MEAL_ORDER[a.mealType] - MEAL_ORDER[b.mealType]
+  );
+
+  const currentLifecycle = computePlanLifecycleState(
+    selectEffectiveSubscription(profile.subscriptions, todayIst),
+    todayIst
+  );
+
+  const cancelled: CancelledSlotResult[] = [];
+  const alreadyCancelled: CancelledSlotResult[] = [];
+  const failed: FailedSlotResult[] = [];
+
+  for (const slot of uniqueSlots) {
+    const { mealDate, mealType } = slot;
+
+    if (mealDate < todayIst) {
+      failed.push({
+        mealDate,
+        mealType,
+        code: "PAST_DATE",
+        message: `Cannot cancel ${mealType} on past IST date ${mealDate}.`,
+      });
+      continue;
+    }
+
+    if (diffIstDays(todayIst, mealDate) > MAX_ADVANCE_CANCEL_DAYS || mealDate > maxDateIst) {
+      failed.push({
+        mealDate,
+        mealType,
+        code: "MAX_ADVANCE_EXCEEDED",
+        message: `Cancellations are allowed up to ${MAX_ADVANCE_CANCEL_DAYS} days ahead (${mealDate} ${mealType}).`,
+      });
+      continue;
+    }
+
+    const effectiveSub = selectEffectiveSubscription(profile.subscriptions, mealDate);
+    const lifecycle = computePlanLifecycleState(effectiveSub, mealDate);
+    if (
+      !currentLifecycle.canCancel ||
+      !effectiveSub ||
+      (!lifecycle.canCancel && mealDate > effectiveSub.endDate)
+    ) {
+      failed.push({
+        mealDate,
+        mealType,
+        code: "PLAN_INACTIVE",
+        message: `Your mess plan does not cover ${mealType} cancellation on ${mealDate}.`,
+      });
+      continue;
+    }
+
+    const schedule = await getMealScheduleForDate(mealDate, mealType);
+    const menuItem = await prisma.menuItem.findUnique({
+      where: { mealDate_mealType: { mealDate, mealType } },
+    });
+
+    if (menuItem?.isMealClosed) {
+      failed.push({
+        mealDate,
+        mealType,
+        code: "MEAL_CLOSED",
+        message: `${mealType} on ${mealDate} is closed by the mess admin.`,
+      });
+      continue;
+    }
+
+    const inEmergencyWindow =
+      menuItem?.emergencyWindowUntil != null &&
+      now.getTime() < menuItem.emergencyWindowUntil.getTime();
+
+    if (!canBypassCutoffForDemo() && !inEmergencyWindow) {
+      if (!isStrictlyBefore(now, schedule.cutoffUtc)) {
+        failed.push({
+          mealDate,
+          mealType,
+          code: "CUTOFF_PASSED",
+          message: `Cut-off passed for ${mealDate} ${mealType}.`,
+        });
+        continue;
+      }
+    }
+
+    const { status: txStatus, saved, events } = await prisma.$transaction(async (tx) => {
+      const existing = await tx.cancellation.findUnique({
+        where: {
+          studentId_mealDate_mealType: {
+            studentId: profile.id,
+            mealDate,
+            mealType,
+          },
+        },
+      });
+      if (existing && existing.status === CancellationStatus.CANCELLED) {
+        return { status: "ALREADY_CANCELLED" as const, saved: existing, events: [] };
+      }
+
+      const allCancelled = await tx.cancellation.findMany({
+        where: { studentId: profile.id, status: CancellationStatus.CANCELLED },
+        select: { refundPaise: true },
+      });
+      const totalEarned = allCancelled.reduce((sum, c) => sum + c.refundPaise, 0);
+      const allSubs = await tx.subscription.findMany({
+        where: {
+          studentId: profile.id,
+          status: { in: [SubscriptionStatus.ACTIVE, SubscriptionStatus.CLOSED] },
+        },
+        select: { amountPaidPaise: true },
+      });
+      const feeCap = allSubs.reduce((sum, s) => sum + s.amountPaidPaise, 0);
+
+      const creditPaise = computeCappedRefundAddition(
+        totalEarned,
+        schedule.refundValuePaise,
+        feeCap
+      );
+
+      const row = await tx.cancellation.upsert({
+        where: {
+          studentId_mealDate_mealType: {
+            studentId: profile.id,
+            mealDate,
+            mealType,
+          },
+        },
+        update: {
+          status: CancellationStatus.CANCELLED,
+          refundPaise: creditPaise,
+          cancelledAt: now,
+          uncancelledAt: null,
+          isAdminAction: false,
+          adminId: null,
+        },
+        create: {
+          studentId: profile.id,
+          mealDate,
+          mealType,
+          status: CancellationStatus.CANCELLED,
+          refundPaise: creditPaise,
+          cancelledAt: now,
+          isAdminAction: false,
+        },
+      });
+
+      await tx.qrPass.updateMany({
+        where: {
+          studentId: profile.id,
+          mealDate,
+          mealType,
+          status: QrPassStatus.ISSUED,
+        },
+        data: { status: QrPassStatus.REVOKED },
+      });
+
+      const nextBalance = Math.min(totalEarned + row.refundPaise, feeCap);
+      const outbox = await recordRealtimeEventsInTx(tx, [
+        {
+          channel: adminChannel(),
+          eventType: "meal.cancelled",
+          entityType: "Cancellation",
+          entityId: row.id,
+          payload: {
+            mealDate,
+            mealType,
+            studentProfileId: profile.id,
+            studentName: profile.user.name,
+            messId: profile.messId,
+            isAdminAction: false,
+          },
+          createdAt: now,
+        },
+        {
+          channel: studentChannel(input.userId),
+          eventType: "meal.cancelled",
+          entityType: "Cancellation",
+          entityId: row.id,
+          payload: {
+            mealDate,
+            mealType,
+            refundPaise: row.refundPaise,
+            refundBalancePaise: nextBalance,
+            isAdminAction: false,
+          },
+          createdAt: now,
+        },
+      ]);
+
+      return { status: "CANCELLED_NOW" as const, saved: row, events: outbox };
+    });
+
+    if (txStatus === "ALREADY_CANCELLED") {
+      alreadyCancelled.push({ mealDate, mealType, refundPaise: saved.refundPaise });
+    } else {
+      dispatchCommittedRealtimeEvents(events);
+      cancelled.push({ mealDate, mealType, refundPaise: saved.refundPaise });
+    }
+  }
+
+  if (cancelled.length > 0) {
+    const adminAlertEvents = await prisma.$transaction((tx) =>
+      createAdminNotificationsInTx(tx, {
+        type: "MEAL_CANCELLED",
+        title: "Meal Cancelled by Student",
+        body: `${profile.user.name} cancelled ${cancelled.length} meal slot(s) starting ${cancelled[0]!.mealDate}.`,
+        payloadJson: {
+          studentProfileId: profile.id,
+          messId: profile.messId,
+          count: cancelled.length,
+        },
+        createdAt: now,
+      })
+    );
+    dispatchCommittedRealtimeEvents(adminAlertEvents);
+  }
+
+  const [refundBalance, platesSavedThisMonth] = await Promise.all([
+    getStudentRefundBalancePaise(profile.id),
+    countPlatesSavedInIstMonth(profile.id, now),
+  ]);
+
+  return {
+    cancelled,
+    alreadyCancelled,
+    failed,
+    refundBalancePaise: refundBalance.totalCreditPaise,
+    feePaidCapPaise: refundBalance.feePaidCapPaise,
+    platesSavedThisMonth,
+  };
 }
 
 export async function uncancelMealForStudent(input: {
@@ -901,36 +1237,98 @@ export async function reopenMealForAll(input: {
 }
 
 export async function listStudentUpcomingMeals(userId: string, startDate: string, days = 7) {
+  const workspace = await getStudentMealsWorkspaceData(userId, startDate, days);
+  return workspace.meals;
+}
+
+export async function getStudentMealsWorkspaceData(
+  userId: string,
+  startDate: string,
+  days = 7,
+  now: Date = new Date()
+) {
+  const clampedDays = Math.min(Math.max(days, 1), 31);
+  const endDate = addIstDays(startDate, clampedDays - 1);
+  const todayIst = toIstDateString(now);
+
   const profile = await prisma.studentProfile.findUnique({
     where: { userId },
     include: {
+      subscriptions: {
+        where: { status: SubscriptionStatus.ACTIVE },
+        orderBy: { endDate: "desc" },
+      },
       cancellations: {
         where: {
-          mealDate: { gte: startDate, lte: addIstDays(startDate, days) },
+          mealDate: { gte: startDate, lte: endDate },
         },
       },
     },
   });
   if (!profile) throw new NotFoundError("Student profile not found.");
 
-  const cancelMap = new Map(profile.cancellations.map((c) => [`${c.mealDate}:${c.mealType}`, c]));
+  const [dailyMenuItems, refundBalance, platesSavedThisMonth, effectiveSetting] = await Promise.all([
+    prisma.menuItem.findMany({
+      where: { mealDate: { gte: startDate, lte: endDate } },
+      select: { mealDate: true, mealType: true, isMealClosed: true, closedReason: true },
+    }),
+    getStudentRefundBalancePaise(profile.id),
+    countPlatesSavedInIstMonth(profile.id, now),
+    settingsRepository.findEffectiveMealSetting(todayIst),
+  ]);
 
-  const rows = [];
-  for (let i = 0; i < days; i++) {
+  const cancelMap = new Map(profile.cancellations.map((c) => [`${c.mealDate}:${c.mealType}`, c]));
+  const menuClosedMap = new Map(
+    dailyMenuItems.map((item) => [`${item.mealDate}:${item.mealType}`, item])
+  );
+  const currentLifecycle = computePlanLifecycleState(
+    selectEffectiveSubscription(profile.subscriptions, todayIst),
+    todayIst
+  );
+
+  const meals = [];
+  for (let i = 0; i < clampedDays; i++) {
     const mealDate = addIstDays(startDate, i);
+    const effectiveSub = selectEffectiveSubscription(profile.subscriptions, mealDate);
+    const dateLifecycle = computePlanLifecycleState(effectiveSub, mealDate);
+    const planCoversDate =
+      currentLifecycle.canCancel &&
+      Boolean(effectiveSub) &&
+      (dateLifecycle.canCancel || mealDate <= effectiveSub!.endDate);
+
     for (const mealType of ALL_MEALS) {
       const schedule = await getMealScheduleForDate(mealDate, mealType);
       const cancel = cancelMap.get(`${mealDate}:${mealType}`);
-      rows.push({
+      const closedInfo = menuClosedMap.get(`${mealDate}:${mealType}`);
+      const isCancelled = cancel?.status === CancellationStatus.CANCELLED;
+      meals.push({
         mealDate,
         mealType,
         cutoffUtc: schedule.cutoffUtc.toISOString(),
         windowStartUtc: schedule.windowStartUtc.toISOString(),
         windowEndUtc: schedule.windowEndUtc.toISOString(),
-        isCancelled: cancel?.status === CancellationStatus.CANCELLED,
-        refundPaise: cancel?.status === CancellationStatus.CANCELLED ? cancel.refundPaise : 0,
+        isCancelled,
+        refundPaise: isCancelled ? cancel.refundPaise : 0,
+        estimatedRefundPaise: schedule.refundValuePaise,
+        isMealClosed: Boolean(closedInfo?.isMealClosed),
+        closedReason: closedInfo?.closedReason ?? null,
+        planCoversDate,
       });
     }
   }
-  return rows;
+
+  return {
+    meals,
+    meta: {
+      todayIst,
+      serverTimeMs: now.getTime(),
+      refundPerMealPaise: effectiveSetting?.refundValuePaise ?? 4000,
+      refundBalancePaise: refundBalance.totalCreditPaise,
+      feePaidCapPaise: refundBalance.feePaidCapPaise,
+      platesSavedThisMonth,
+      cutoffMinutesBefore: effectiveSetting?.cutoffMinutesBefore ?? 240,
+      canCancelPlan: currentLifecycle.canCancel,
+      demoBypassCutoff: canBypassCutoffForDemo(),
+    },
+  };
 }

@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ApprovalStatus, MealType, PlanType, SubscriptionStatus } from "@prisma/client";
 import { AnimatePresence, motion } from "motion/react";
+import { CheckCircle2, RotateCcw, X } from "lucide-react";
 import { StudentShell } from "@/components/layout/student-shell";
 import { MealQrAvailabilityCard } from "@/components/qr/meal-qr-availability-card";
 import {
@@ -15,6 +16,7 @@ import {
   MM_SPRING,
 } from "@/components/motion/student-motion";
 import { RealtimeBridge } from "@/components/realtime/realtime-provider";
+import { LiveIstClock } from "@/components/time/live-ist-clock";
 import { Alert } from "@/components/ui/alert";
 import { formatInr } from "@/lib/money/paise";
 import {
@@ -22,7 +24,12 @@ import {
   readStudentDashboardSnapshot,
   saveStudentDashboardSnapshot,
 } from "@/lib/pwa/offline-cache";
-import { formatIstDateTime, formatIstMinutes, nowIst, toIstDateString } from "@/lib/time/ist";
+import { formatIstDateTime, toIstDateString, toIstMinutesOfDay } from "@/lib/time/ist";
+import {
+  DEFAULT_MEAL_WINDOWS,
+  buildMealWindowsFromSchedules,
+  resolveCurrentMealTarget,
+} from "@/lib/time/meal-state";
 
 interface StudentPortalPayload {
   id: string;
@@ -71,80 +78,34 @@ interface TodayMealStatus {
   mealDate: string;
   mealType: MealType;
   cutoffUtc: string;
+  windowStartUtc?: string;
+  windowEndUtc?: string;
   isCancelled: boolean;
   refundPaise: number;
 }
 
-function resolveActiveMealWindow(minutesOfDay: number): {
-  meal: MealType;
-  label: string;
-  timing: string;
-  isActiveNow: boolean;
-  progressPct: number | null;
-  icon: string;
-} {
-  if (minutesOfDay >= 450 && minutesOfDay <= 630) {
-    return {
-      meal: MealType.BREAKFAST,
-      label: "Breakfast Active",
-      timing: "7:30 – 10:30 AM IST",
-      isActiveNow: true,
-      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 450) / 180) * 100))),
-      icon: "bakery_dining",
-    };
-  }
-  if (minutesOfDay >= 750 && minutesOfDay <= 900) {
-    return {
-      meal: MealType.LUNCH,
-      label: "Lunch Active",
-      timing: "12:30 – 3:00 PM IST",
-      isActiveNow: true,
-      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 750) / 150) * 100))),
-      icon: "lunch_dining",
-    };
-  }
-  if (minutesOfDay >= 1200 && minutesOfDay <= 1290) {
-    return {
-      meal: MealType.DINNER,
-      label: "Dinner Active",
-      timing: "8:00 – 9:30 PM IST",
-      isActiveNow: true,
-      progressPct: Math.min(100, Math.max(0, Math.round(((minutesOfDay - 1200) / 90) * 100))),
-      icon: "dinner_dining",
-    };
-  }
-  if (minutesOfDay < 750) {
-    return {
-      meal: MealType.LUNCH,
-      label: "Next: Lunch",
-      timing: "12:30 – 3:00 PM IST",
-      isActiveNow: false,
-      progressPct: null,
-      icon: "lunch_dining",
-    };
-  }
-  return {
-    meal: MealType.DINNER,
-    label: "Next: Dinner",
-    timing: "8:00 – 9:30 PM IST",
-    isActiveNow: false,
-    progressPct: null,
-    icon: "dinner_dining",
-  };
-}
+const MEAL_ICON_MAP: Record<MealType, string> = {
+  BREAKFAST: "bakery_dining",
+  LUNCH: "lunch_dining",
+  DINNER: "dinner_dining",
+};
 
 export default function StudentDashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<StudentPortalPayload | null>(null);
   const [todayMenu, setTodayMenu] = useState<TodayMenuMeal[]>([]);
+  const [tomorrowMenu, setTomorrowMenu] = useState<TodayMenuMeal[]>([]);
   const [todayStatuses, setTodayStatuses] = useState<TodayMealStatus[]>([]);
-  const [activeMenuTab, setActiveMenuTab] = useState<MealType>(MealType.LUNCH);
+  const [activeMenuTab, setActiveMenuTab] = useState<MealType>(() => resolveCurrentMealTarget().meal);
+  const [manualMenuOverride, setManualMenuOverride] = useState(false);
+  const [mealPeriodNonce, setMealPeriodNonce] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [lastChecked, setLastChecked] = useState<string>("");
   const [offlineSnapshotAt, setOfflineSnapshotAt] = useState<number | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const lastSyncedPeriodKeyRef = useRef<string | null>(null);
 
   const [reapplyName, setReapplyName] = useState("");
   const [reapplyUsn, setReapplyUsn] = useState("");
@@ -196,14 +157,15 @@ export default function StudentDashboardPage() {
         setQrRefreshKey((k) => k + 1);
         const today = toIstDateString();
         const [menuRes, mealsRes] = await Promise.all([
-          fetch("/api/student/menu?days=1"),
-          fetch("/api/student/meals?days=1"),
+          fetch("/api/student/menu?days=2"),
+          fetch("/api/student/meals?days=2"),
         ]);
         let loadedTodayMenu: TodayMenuMeal[] = [];
         if (menuRes.ok) {
           const menuJson = (await menuRes.json()) as { days?: Array<{ meals?: TodayMenuMeal[] }> };
           loadedTodayMenu = menuJson.days?.[0]?.meals ?? [];
           setTodayMenu(loadedTodayMenu);
+          setTomorrowMenu(menuJson.days?.[1]?.meals ?? []);
         }
         if (mealsRes.ok) {
           const mealsJson = (await mealsRes.json()) as { meals?: TodayMealStatus[] };
@@ -288,6 +250,7 @@ export default function StudentDashboardPage() {
   }, [loadProfile]);
 
   const handleToggleMeal = async (mealType: MealType, isCancelled: boolean) => {
+    if (cancellingMeal) return;
     setError(null);
     setStatusMessage(null);
     setCancellingMeal(mealType);
@@ -310,10 +273,12 @@ export default function StudentDashboardPage() {
       }
       setStatusMessage(
         isCancelled
-          ? `${mealType} restored for today.`
-          : `${mealType} cancelled · saved 1 plate and added refund credit.`
+          ? `${mealType.charAt(0) + mealType.slice(1).toLowerCase()} restored for today.`
+          : `${mealType.charAt(0) + mealType.slice(1).toLowerCase()} cancelled · refund credit updated.`
       );
       await loadProfile();
+    } catch {
+      setError("Network error while updating meal status.");
     } finally {
       setCancellingMeal(null);
     }
@@ -357,10 +322,42 @@ export default function StudentDashboardPage() {
   const isApproved = data?.approvalStatus === ApprovalStatus.APPROVED;
   const isPending = data?.approvalStatus === ApprovalStatus.PENDING;
   const firstName = data?.name.split(" ")[0] ?? "";
-  const ist = nowIst();
-  const mealWindow = resolveActiveMealWindow(ist.minutesOfDay);
+  const todayIst = toIstDateString();
+
+  const mealWindows = useMemo(
+    () => buildMealWindowsFromSchedules(todayStatuses, todayIst),
+    [todayIst, todayStatuses]
+  );
+
+  // Recompute shared meal target on initial render or whenever IST period/mealWindows change
+  const mealWindow = useMemo(() => {
+    void mealPeriodNonce;
+    return resolveCurrentMealTarget(new Date(), mealWindows);
+  }, [mealPeriodNonce, mealWindows]);
+
+  // Auto-select menu tab when entering a new IST meal period, without fighting manual picks
+  useEffect(() => {
+    if (lastSyncedPeriodKeyRef.current !== mealWindow.periodKey) {
+      lastSyncedPeriodKeyRef.current = mealWindow.periodKey;
+      setManualMenuOverride(false);
+      setActiveMenuTab(mealWindow.meal);
+    }
+  }, [mealWindow.meal, mealWindow.periodKey]);
+
+  // Auto-dismiss transient confirmation toast cleanly
+  useEffect(() => {
+    if (!statusMessage) return;
+    const t = setTimeout(() => setStatusMessage(null), 4500);
+    return () => clearTimeout(t);
+  }, [statusMessage]);
+
   const statusMap = new Map(todayStatuses.map((m) => [m.mealType, m]));
-  const selectedDishes = todayMenu.find((m) => m.mealType === activeMenuTab)?.dishes ?? [];
+  const useTomorrowMenuForTab =
+    mealWindow.isTomorrow && !manualMenuOverride && activeMenuTab === mealWindow.meal && tomorrowMenu.length > 0;
+  const menuSourceForTab = useTomorrowMenuForTab ? tomorrowMenu : todayMenu;
+  const selectedMealEntry = menuSourceForTab.find((m) => m.mealType === activeMenuTab);
+  const selectedDishes = selectedMealEntry?.dishes ?? [];
+  const currentMinutesOfDay = toIstMinutesOfDay(new Date());
 
   return (
     <StudentShell
@@ -416,19 +413,6 @@ export default function StudentDashboardPage() {
                 transition={{ duration: 0.2, ease: MM_EASE }}
               >
                 <Alert variant="destructive">{error}</Alert>
-              </motion.div>
-            )}
-          </AnimatePresence>
-          <AnimatePresence>
-            {statusMessage && (
-              <motion.div
-                key={`dash-status-${statusMessage}`}
-                initial={{ opacity: 0, y: -8, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.98 }}
-                transition={{ duration: 0.22, ease: MM_EASE }}
-              >
-                <Alert variant="success">{statusMessage}</Alert>
               </motion.div>
             )}
           </AnimatePresence>
@@ -740,12 +724,12 @@ export default function StudentDashboardPage() {
                         aria-hidden="true"
                         animate={
                           mealWindow.isActiveNow
-                            ? { rotate: [0, -8, 8, 0], scale: [1, 1.08, 1] }
+                            ? { rotate: [0, -6, 6, 0], scale: [1, 1.06, 1] }
                             : undefined
                         }
                         transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
                       >
-                        {mealWindow.icon}
+                        {MEAL_ICON_MAP[mealWindow.meal]}
                       </motion.span>
                       <div className="flex flex-col">
                         <span className="inline-flex items-center gap-1.5 font-label text-label-lg">
@@ -839,35 +823,36 @@ export default function StudentDashboardPage() {
                 {/* Right Meal-Aware QR Availability Card */}
                 <MealQrAvailabilityCard
                   messId={data.messId}
+                  studentName={data.name}
                   isOfflineSnapshot={isOfflineSnapshot}
                   refreshKey={qrRefreshKey}
+                  targetMealDate={mealWindow.isTomorrow ? mealWindow.mealDate : undefined}
+                  targetMealType={mealWindow.meal}
+                  periodKey={mealWindow.periodKey}
                 />
               </section>
 
               {/* Two-Column Core: Today's Meal Service + Today's Menu Preview */}
               <section className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-md lg:gap-gutter-lg items-stretch">
                 {/* Left: Today's Meal Service */}
-                <motion.article
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.34, delay: 0.14, ease: MM_EASE }}
-                  className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
-                >
+                <article className="lg:col-span-7 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
                   <header className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-xs lg:pb-gutter-sm">
                     <div className="flex items-center gap-gutter-xs">
                       <span
-                        className="material-symbols-outlined text-body-lg text-light-primary"
+                        className="material-symbols-outlined text-body-lg text-light-success"
                         aria-hidden="true"
                       >
                         schedule
                       </span>
-                      <h2 className="font-headline text-headline-sm text-light-on-surface mm-headline-slide">
+                      <h2 className="font-headline text-headline-sm text-light-on-surface">
                         Today&apos;s Meal Service
                       </h2>
                     </div>
-                    <span className="font-mono text-mono-md text-light-on-surface-variant tabular-nums">
-                      {formatIstMinutes(ist.minutesOfDay)} IST
-                    </span>
+                    <LiveIstClock
+                      mealWindows={mealWindows}
+                      onMealPeriodChange={() => setMealPeriodNonce((n) => n + 1)}
+                      className="text-mono-md text-light-on-surface-variant"
+                    />
                   </header>
 
                   <div className="grid grid-cols-1 gap-gutter-sm">
@@ -887,60 +872,65 @@ export default function StudentDashboardPage() {
                         title: "Dinner · 8:00 – 9:30 PM",
                         icon: "dinner_dining",
                       },
-                    ].map((row, idx) => {
+                    ].map((row) => {
                       const mealStatus = statusMap.get(row.type);
-                      const isCurrent = mealWindow.meal === row.type;
-                      const showLiveTimeline =
-                        isCurrent && mealWindow.isActiveNow && mealWindow.progressPct !== null;
+                      const windowCfg =
+                        mealWindows.find((w) => w.mealType === row.type) ??
+                        DEFAULT_MEAL_WINDOWS.find((w) => w.mealType === row.type)!;
+                      const menuRow = todayMenu.find((m) => m.mealType === row.type);
+                      const isClosedByAdmin = Boolean(menuRow?.isMealClosed);
+                      const isCurrentActive =
+                        mealWindow.isActiveNow && mealWindow.meal === row.type && !isClosedByAdmin;
+                      const hasEndedToday = currentMinutesOfDay > windowCfg.endMin;
                       const isCancelled = Boolean(mealStatus?.isCancelled);
                       const canCancel =
                         !isOfflineSnapshot &&
+                        !isClosedByAdmin &&
                         mealStatus &&
                         new Date(mealStatus.cutoffUtc).getTime() > Date.now();
+
+                      const rowClass = isCancelled
+                        ? "bg-light-warning-container/45 border-light-warning/55"
+                        : isCurrentActive
+                          ? "bg-light-success-container/35 border-light-success/55"
+                          : isClosedByAdmin || hasEndedToday
+                            ? "bg-light-surface-container-low/75 border-light-outline-variant text-light-on-surface-variant"
+                            : "bg-light-surface-subtle border-light-outline-variant";
+
+                      const statusBadgeLabel = isOfflineSnapshot
+                        ? "Offline"
+                        : isClosedByAdmin
+                          ? "Closed"
+                          : isCancelled
+                            ? "Cancelled"
+                            : isCurrentActive
+                              ? "Active"
+                              : hasEndedToday
+                                ? "Ended"
+                                : "Scheduled";
+
                       return (
-                        <motion.div
+                        <div
                           key={row.type}
-                          layout
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          whileHover={{ y: -2 }}
-                          transition={{
-                            layout: { duration: 0.24, ease: MM_EASE },
-                            duration: 0.28,
-                            delay: 0.18 + idx * 0.06,
-                            ease: MM_EASE,
-                          }}
-                          className={`flex flex-col gap-1.5 px-3 lg:px-gutter-md py-2.5 rounded border transition-colors duration-200 hover:shadow-sm ${
-                            isCancelled
-                              ? "bg-light-warning-container border-light-warning"
-                              : isCurrent
-                                ? "bg-light-success-container border-light-success"
-                                : "bg-light-surface-subtle border-light-outline-variant"
-                          }`}
+                          className={`flex flex-col gap-1.5 px-3 lg:px-gutter-md py-2.5 rounded border transition-colors duration-200 ${rowClass}`}
                         >
                           <div className="flex items-center justify-between gap-gutter-sm">
                             <div className="flex items-center gap-gutter-sm min-w-0">
-                              <motion.span
+                              <span
                                 className={`material-symbols-outlined text-body-lg ${
-                                  isCurrent
-                                    ? "text-light-on-success-container"
+                                  isCurrentActive && !isCancelled
+                                    ? "text-light-success"
                                     : "text-light-on-surface-variant"
                                 }`}
                                 aria-hidden="true"
-                                animate={
-                                  showLiveTimeline && !isCancelled
-                                    ? { scale: [1, 1.1, 1] }
-                                    : undefined
-                                }
-                                transition={{ duration: 2.6, repeat: Infinity, ease: "easeInOut" }}
                               >
                                 {row.icon}
-                              </motion.span>
+                              </span>
                               <div className="flex flex-col min-w-0">
-                                <span className="font-label text-label-lg text-light-on-surface inline-flex items-center gap-1.5">
+                                <span className="font-label text-label-lg text-light-on-surface inline-flex items-center gap-1.5 flex-wrap">
                                   <span>{row.title}</span>
-                                  {showLiveTimeline && !isCancelled && (
-                                    <span className="text-[11px] font-semibold text-light-success">
+                                  {isCurrentActive && !isCancelled && (
+                                    <span className="rounded-full bg-light-success-container px-2 py-0.5 text-[11px] font-semibold text-light-on-success-container">
                                       • Live
                                     </span>
                                   )}
@@ -958,14 +948,14 @@ export default function StudentDashboardPage() {
                             {canCancel ? (
                               <motion.button
                                 type="button"
-                                whileHover={{ scale: 1.03 }}
-                                whileTap={{ scale: 0.95 }}
+                                whileTap={{ scale: 0.96 }}
+                                transition={{ duration: 0.16, ease: MM_EASE }}
                                 disabled={cancellingMeal === row.type}
                                 onClick={() => void handleToggleMeal(row.type, isCancelled)}
                                 className={
                                   isCancelled
-                                    ? "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-md shrink-0 shadow-xs transition"
-                                    : "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1 lg:py-1.5 rounded bg-light-primary-soft text-light-on-primary-soft font-label text-label-md hover:bg-light-error-container shrink-0 transition"
+                                    ? "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-on-surface font-label text-label-sm lg:text-label-md shrink-0 shadow-xs transition hover:bg-light-surface-container-low disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    : "inline-flex items-center gap-1 px-2.5 lg:px-3 py-1.5 rounded bg-light-surface border border-light-outline text-light-on-primary-soft font-label text-label-sm lg:text-label-md hover:bg-light-primary-soft shrink-0 transition disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                 }
                               >
                                 {cancellingMeal === row.type && (
@@ -976,51 +966,62 @@ export default function StudentDashboardPage() {
                                     progress_activity
                                   </span>
                                 )}
-                                <span>{isCancelled ? "Undo" : "Cancel"}</span>
+                                <span>{isCancelled ? "Restore Meal" : "Cancel Meal"}</span>
                               </motion.button>
                             ) : (
-                              <span className="font-label text-label-sm lg:text-label-md px-2.5 py-0.5 rounded-full bg-light-surface text-light-on-surface shrink-0">
-                                {isOfflineSnapshot
-                                  ? "Offline"
-                                  : isCancelled
-                                    ? "Cancelled"
-                                    : showLiveTimeline
-                                      ? "Active"
-                                      : "Closed"}
-                              </span>
+                              <AnimatePresence mode="popLayout" initial={false}>
+                                <motion.span
+                                  key={statusBadgeLabel}
+                                  initial={{ opacity: 0, scale: 0.92 }}
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  exit={{ opacity: 0, scale: 0.92 }}
+                                  transition={{ duration: 0.18, ease: MM_EASE }}
+                                  className={`font-label text-label-sm px-2.5 py-0.5 rounded-full shrink-0 border ${
+                                    isCancelled
+                                      ? "bg-light-warning-container text-light-on-warning-container border-light-warning/40"
+                                      : isCurrentActive
+                                        ? "bg-light-success-container text-light-on-success-container border-light-success/35"
+                                        : "bg-light-surface text-light-on-surface-variant border-light-outline-variant"
+                                  }`}
+                                >
+                                  {statusBadgeLabel}
+                                </motion.span>
+                              </AnimatePresence>
                             )}
                           </div>
 
-                          {showLiveTimeline && !isCancelled && (
+                          {isCurrentActive && !isCancelled && mealWindow.progressPct !== null && (
                             <div
-                              className="h-1 w-full overflow-hidden rounded-full bg-light-surface/70"
+                              className="h-1 w-full overflow-hidden rounded-full bg-light-surface/80"
                               aria-label={`${row.type.toLowerCase()} serving window progress`}
                             >
                               <motion.div
                                 initial={{ width: 0 }}
                                 animate={{ width: `${mealWindow.progressPct}%` }}
-                                transition={{ duration: 0.8, ease: MM_EASE }}
+                                transition={{ duration: 0.6, ease: MM_EASE }}
                                 className="h-full rounded-full bg-light-success"
                               />
                             </div>
                           )}
-                        </motion.div>
+                        </div>
                       );
                     })}
                   </div>
-                </motion.article>
+                </article>
 
                 {/* Right: Today's Menu Preview */}
-                <motion.article
-                  initial={{ opacity: 0, y: 14 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.34, delay: 0.2, ease: MM_EASE }}
-                  className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md"
-                >
-                  <header className="flex items-center justify-between gap-gutter-sm border-b border-light-outline-variant pb-gutter-xs lg:pb-gutter-sm">
-                    <h2 className="font-headline text-headline-sm text-light-on-surface mm-headline-slide">
-                      Today&apos;s Menu
-                    </h2>
+                <article className="lg:col-span-5 bg-light-surface border border-light-outline-variant rounded-md p-gutter-md lg:p-gutter-lg shadow-sm flex flex-col justify-between gap-gutter-md">
+                  <header className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant pb-gutter-xs lg:pb-gutter-sm">
+                    <div className="flex items-center gap-2">
+                      <h2 className="font-headline text-headline-sm text-light-on-surface">
+                        Today&apos;s Menu
+                      </h2>
+                      {useTomorrowMenuForTab && (
+                        <span className="rounded-full bg-light-success-container px-2 py-0.5 font-label text-[10px] font-semibold text-light-on-success-container">
+                          Tomorrow
+                        </span>
+                      )}
+                    </div>
                     <div className="inline-flex rounded bg-light-surface-subtle p-0.5 border border-light-outline-variant">
                       {[MealType.BREAKFAST, MealType.LUNCH, MealType.DINNER].map((m) => {
                         const selected = activeMenuTab === m;
@@ -1028,8 +1029,11 @@ export default function StudentDashboardPage() {
                           <button
                             key={m}
                             type="button"
-                            onClick={() => setActiveMenuTab(m)}
-                            className={`relative px-2.5 py-0.5 rounded font-label text-label-sm transition-colors duration-200 ${
+                            onClick={() => {
+                              setManualMenuOverride(true);
+                              setActiveMenuTab(m);
+                            }}
+                            className={`relative px-2.5 py-0.5 rounded font-label text-label-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                               selected
                                 ? "text-light-on-surface"
                                 : "text-light-on-surface-variant hover:text-light-on-surface"
@@ -1052,11 +1056,30 @@ export default function StudentDashboardPage() {
                     </div>
                   </header>
 
+                  {manualMenuOverride && (
+                    <div className="flex items-center justify-between rounded bg-light-surface-subtle border border-light-outline-variant px-2.5 py-1 text-xs">
+                      <span className="text-light-on-surface-variant">
+                        Showing {activeMenuTab.charAt(0) + activeMenuTab.slice(1).toLowerCase()} manually
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualMenuOverride(false);
+                          setActiveMenuTab(mealWindow.meal);
+                        }}
+                        className="inline-flex items-center gap-1 font-label font-semibold text-light-success hover:underline"
+                      >
+                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        <span>Follow current meal</span>
+                      </button>
+                    </div>
+                  )}
+
                   <div className="flex-1">
                     <AnimatePresence mode="wait">
                       <motion.ul
-                        key={activeMenuTab}
-                        initial={{ opacity: 0, y: 6 }}
+                        key={`${activeMenuTab}-${useTomorrowMenuForTab ? "tmrw" : "today"}`}
+                        initial={{ opacity: 0, y: 8 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, y: -6 }}
                         transition={{ duration: 0.2, ease: MM_EASE }}
@@ -1066,17 +1089,17 @@ export default function StudentDashboardPage() {
                           selectedDishes.map((dish, idx) => (
                             <motion.li
                               key={`${activeMenuTab}-${dish}`}
-                              initial={{ opacity: 0, x: -6 }}
-                              animate={{ opacity: 1, x: 0 }}
-                              transition={{ delay: idx * 0.04, duration: 0.2, ease: MM_EASE }}
-                              whileHover={{ x: 2, y: -1 }}
-                              className="group px-3 py-2 rounded bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface flex items-center justify-between gap-2 transition-shadow hover:shadow-xs hover:bg-light-surface"
+                              initial={{ opacity: 0, y: 12 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: idx * 0.04, duration: 0.22, ease: MM_EASE }}
+                              className="group px-3 py-2 rounded-md bg-light-surface-subtle border border-light-outline-variant font-body text-body-md text-light-on-surface flex items-center justify-between gap-2.5 transition-shadow hover:shadow-xs hover:bg-light-surface"
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <DishVisualThumb dishName={dish} />
-                                <span className="truncate">{dish}</span>
+                                <span className="truncate font-medium">{dish}</span>
                               </div>
-                              <span className="font-label text-label-sm text-light-success shrink-0">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-light-success-container px-2 py-0.5 font-label text-label-sm text-light-on-success-container shrink-0">
+                                <span className="h-1.5 w-1.5 rounded-full bg-light-success" aria-hidden="true" />
                                 Veg
                               </span>
                             </motion.li>
@@ -1091,13 +1114,12 @@ export default function StudentDashboardPage() {
                   </div>
 
                   <motion.div
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.985 }}
-                    transition={MM_SPRING}
+                    whileTap={{ scale: 0.96 }}
+                    transition={{ duration: 0.16, ease: MM_EASE }}
                   >
                     <Link
                       href="/menu"
-                      className="group w-full inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-md text-light-primary hover:bg-light-surface-container-low transition"
+                      className="group w-full inline-flex items-center justify-center gap-gutter-xs px-3 py-2 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-md text-light-primary hover:bg-light-surface-container-low transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span>View Full 14-Day Rotating Menu</span>
                       <span
@@ -1108,12 +1130,41 @@ export default function StudentDashboardPage() {
                       </span>
                     </Link>
                   </motion.div>
-                </motion.article>
+                </article>
               </section>
             </>
           )}
         </div>
       ) : null}
+
+      {/* Accessible Slide-Up Bottom Confirmation Toast (above sticky mobile nav) */}
+      <AnimatePresence>
+        {statusMessage && (
+          <motion.div
+            key={`bottom-toast-${statusMessage}`}
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            transition={{ duration: 0.2, ease: MM_EASE }}
+            className="fixed bottom-20 md:bottom-6 right-4 z-40 max-w-sm rounded-lg border border-light-success/40 bg-light-surface px-4 py-3 shadow-lg flex items-center gap-2.5"
+          >
+            <CheckCircle2 className="h-4 w-4 text-light-success shrink-0" aria-hidden="true" />
+            <span className="font-body text-xs sm:text-sm text-light-on-surface flex-1">
+              {statusMessage}
+            </span>
+            <button
+              type="button"
+              aria-label="Dismiss notification"
+              onClick={() => setStatusMessage(null)}
+              className="text-light-on-surface-variant hover:text-light-on-surface"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </StudentShell>
   );
 }

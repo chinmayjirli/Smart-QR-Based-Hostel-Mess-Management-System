@@ -4,6 +4,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
+import {
+  Bell,
+  CalendarOff,
+  Home,
+  Menu as MenuIcon,
+  MessageSquareWarning,
+  QrCode,
+  Settings,
+  Users,
+  UtensilsCrossed,
+  X,
+} from "lucide-react";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import {
   AnimatedValueTransition,
@@ -29,11 +41,22 @@ const PRIMARY_STUDENT_NAV = [
   { href: "/qr", mobileLabel: "QR Pass", desktopLabel: "QR Pass" },
 ] as const;
 
+const MOBILE_BOTTOM_NAV = [
+  { href: "/dashboard", label: "Home", Icon: Home },
+  { href: "/qr", label: "QR Pass", Icon: QrCode },
+  { href: "/menu", label: "Menu", Icon: UtensilsCrossed },
+] as const;
+
 const SECONDARY_STUDENT_LINKS = [
-  { href: "/guests", label: "Guests" },
-  { href: "/notifications", label: "Alerts" },
-  { href: "/complaints", label: "Complaints" },
-  { href: "/settings", label: "Settings" },
+  { href: "/guests", label: "Guests", Icon: Users },
+  { href: "/notifications", label: "Alerts", Icon: Bell },
+  { href: "/complaints", label: "Complaints", Icon: MessageSquareWarning },
+  { href: "/settings", label: "Settings", Icon: Settings },
+] as const;
+
+const MOBILE_MORE_LINKS = [
+  { href: "/meals", label: "Cancel Meal", Icon: CalendarOff },
+  ...SECONDARY_STUDENT_LINKS,
 ] as const;
 
 interface StudentNotificationItem {
@@ -274,25 +297,29 @@ function StudentShellInner({
   return (
     <div
       id="messmate-root"
-      className="relative overflow-hidden min-h-screen flex flex-col justify-between max-w-md mx-auto bg-light-surface border-x border-light-outline-variant lg:max-w-none lg:mx-0 lg:border-x-0"
+      className="relative overflow-x-hidden min-h-screen w-full flex flex-col justify-between bg-light-surface-subtle"
     >
       <StitchBackdropLayer mobileBg={mobileBg} desktopBg={desktopBg} />
 
-      <div className="relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-gutter-md lg:px-gutter-xl py-gutter-lg gap-gutter-md lg:gap-gutter-lg">
+      <div
+        className={`relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-5 lg:pt-6 gap-4 lg:gap-6 ${
+          approved ? "pb-24 md:pb-6" : "pb-6"
+        }`}
+      >
         {/* Top Brand & Navigation Header */}
-        <header className="flex flex-wrap items-center justify-between gap-gutter-xs lg:gap-gutter-sm">
+        <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
           <Link
             href={approved ? "/dashboard" : "/"}
-            className="group flex items-center gap-gutter-sm min-w-0"
+            className="group flex items-center gap-gutter-sm min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
           >
             <motion.div
-              whileHover={{ scale: 1.06, rotate: -3 }}
-              whileTap={{ scale: 0.95 }}
+              whileHover={{ scale: 1.05 }}
+              whileTap={{ scale: 0.96 }}
               transition={MM_SPRING}
-              className="w-9 h-9 lg:w-10 lg:h-10 rounded bg-light-primary-container flex items-center justify-center text-light-on-primary-container shadow-sm shrink-0"
+              className="w-9 h-9 md:w-10 md:h-10 rounded bg-light-primary-container flex items-center justify-center text-light-on-primary-container shadow-sm shrink-0"
             >
               <span
-                className="material-symbols-outlined text-headline-sm lg:text-headline-md transition-transform duration-200 group-hover:scale-110"
+                className="material-symbols-outlined text-headline-sm md:text-headline-md"
                 aria-hidden="true"
               >
                 restaurant
@@ -307,7 +334,7 @@ function StudentShellInner({
               </span>
               <span
                 data-design-text-token="label-md"
-                className="font-label text-label-md text-light-on-surface"
+                className="font-label text-label-md text-light-on-surface-variant"
               >
                 {approved ? "Student Portal" : "Hostel Mess Management"}
               </span>
@@ -317,7 +344,7 @@ function StudentShellInner({
           {approved && (
             <nav
               aria-label="Student Portal Navigation"
-              className="hidden lg:inline-flex bg-light-surface border border-light-outline-variant rounded-md p-1 shadow-sm items-center gap-gutter-xs"
+              className="hidden md:inline-flex flex-wrap bg-light-surface border border-light-outline-variant rounded-md p-1 shadow-sm items-center gap-0.5"
             >
               {PRIMARY_STUDENT_NAV.map((item) => {
                 const active = pathname === item.href;
@@ -325,7 +352,7 @@ function StudentShellInner({
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`relative px-3 py-1.5 rounded font-label text-label-md transition-colors duration-200 ${
+                    className={`relative px-2.5 lg:px-3 py-1.5 rounded font-label text-label-md transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       active
                         ? "text-light-on-primary-soft"
                         : "text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-subtle"
@@ -339,7 +366,7 @@ function StudentShellInner({
                         aria-hidden="true"
                       />
                     )}
-                    <span className="relative z-10 inline-flex items-center gap-1 transition-transform duration-150 hover:-translate-y-px">
+                    <span className="relative z-10 inline-flex items-center gap-1">
                       {item.desktopLabel}
                     </span>
                   </Link>
@@ -351,7 +378,7 @@ function StudentShellInner({
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`relative px-2.5 py-1.5 rounded font-label text-label-sm transition-colors duration-200 ${
+                    className={`relative px-2 lg:px-2.5 py-1.5 rounded font-label text-label-sm transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       active
                         ? "text-light-on-surface"
                         : "text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-subtle"
@@ -509,33 +536,7 @@ function StudentShellInner({
                 </AnimatePresence>
               </div>
 
-              {/* Mobile Quick Menu Hamburger */}
-              <motion.button
-                type="button"
-                aria-label="Toggle quick navigation menu"
-                aria-expanded={mobileMenuOpen}
-                whileTap={{ scale: 0.92 }}
-                onClick={() => setMobileMenuOpen((v) => !v)}
-                className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded bg-light-surface border border-light-outline-variant text-light-on-surface hover:bg-light-surface-container-low shadow-sm transition"
-              >
-                <span className="relative flex flex-col justify-center items-center w-4 h-4 gap-1">
-                  <motion.span
-                    animate={mobileMenuOpen ? { rotate: 45, y: 6 } : { rotate: 0, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="block h-0.5 w-4 rounded bg-light-on-surface"
-                  />
-                  <motion.span
-                    animate={mobileMenuOpen ? { opacity: 0, scaleX: 0 } : { opacity: 1, scaleX: 1 }}
-                    transition={{ duration: 0.15 }}
-                    className="block h-0.5 w-4 rounded bg-light-on-surface"
-                  />
-                  <motion.span
-                    animate={mobileMenuOpen ? { rotate: -45, y: -6 } : { rotate: 0, y: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="block h-0.5 w-4 rounded bg-light-on-surface"
-                  />
-                </span>
-              </motion.button>
+              {/* Mobile header omits duplicate hamburger; More tab on bottom bar toggles quick sheet */}
 
               <motion.button
                 id="btn-signout"
@@ -543,7 +544,7 @@ function StudentShellInner({
                 whileHover={{ y: -1 }}
                 whileTap={{ scale: 0.96 }}
                 onClick={handleLogout}
-                className="inline-flex items-center justify-center px-2.5 py-1.5 lg:px-gutter-md lg:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-label-md shrink-0 shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low"
+                className="inline-flex items-center justify-center px-2.5 py-1.5 md:px-gutter-md md:py-2 rounded bg-light-surface border border-light-outline-variant text-light-on-surface font-label text-xs md:text-label-md shrink-0 shadow-sm transition duration-press-feedback ease-press-feedback hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span>Sign out</span>
               </motion.button>
@@ -580,42 +581,54 @@ function StudentShellInner({
           )}
         </header>
 
-        {/* Smooth Mobile Expandable Quick Navigation Drawer */}
+        {/* Mobile More Quick-Access Sheet (opened from bottom bar More button) */}
         <AnimatePresence initial={false}>
           {approved && mobileMenuOpen && (
             <motion.div
-              initial={{ opacity: 0, height: 0, y: -6 }}
-              animate={{ opacity: 1, height: "auto", y: 0 }}
-              exit={{ opacity: 0, height: 0, y: -6 }}
-              transition={{ duration: 0.22, ease: MM_EASE }}
-              className="lg:hidden overflow-hidden"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: 0.2, ease: MM_EASE }}
+              className="md:hidden fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] inset-x-3 z-40"
             >
-              <div className="rounded-md border border-light-outline-variant bg-light-surface p-2.5 shadow-sm flex flex-col gap-2">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {SECONDARY_STUDENT_LINKS.map((item) => {
+              <div
+                aria-label="More student destinations"
+                className="rounded-xl border border-light-outline-variant bg-light-surface p-3 shadow-lg flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between px-1 pb-1 border-b border-light-outline-variant">
+                  <span className="font-label text-label-md text-light-on-surface">
+                    More Services
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Close more menu"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded bg-light-surface-subtle text-light-on-surface-variant"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {MOBILE_MORE_LINKS.map((item) => {
                     const active = pathname === item.href;
+                    const NavIcon = item.Icon;
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
-                        className={`px-2 py-2 rounded text-center font-label text-label-sm transition ${
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`inline-flex items-center gap-2 px-3 py-2.5 rounded-md font-label text-label-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                           active
-                            ? "bg-light-primary-soft text-light-on-primary-soft"
+                            ? "bg-light-success-container text-light-on-success-container"
                             : "bg-light-surface-subtle text-light-on-surface hover:bg-light-surface-container-low"
                         }`}
                       >
-                        {item.label}
+                        <NavIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{item.label}</span>
                       </Link>
                     );
                   })}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="sm:hidden w-full py-1.5 rounded border border-light-outline-variant bg-light-surface-subtle font-label text-label-sm text-light-on-surface hover:bg-light-surface-container-low"
-                >
-                  Sign out
-                </button>
               </div>
             </motion.div>
           )}
@@ -632,67 +645,71 @@ function StudentShellInner({
           {children}
         </motion.main>
 
-        {/* Mobile Bottom Navigation + Footer */}
-        <div className="flex flex-col gap-gutter-sm">
-          {approved && (
-            <>
-              <nav
-                aria-label="Mobile Student Navigation"
-                className="lg:hidden bg-light-surface border border-light-outline-variant rounded-md p-1 shadow-sm grid grid-cols-4 gap-gutter-xs"
-              >
-                {PRIMARY_STUDENT_NAV.map((item) => {
-                  const active = pathname === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      className={`relative flex items-center justify-center gap-1 py-1.5 rounded font-label text-label-sm transition ${
-                        active
-                          ? "text-light-on-primary-soft"
-                          : "text-light-on-surface-variant hover:bg-light-surface-subtle"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="student-mobile-nav-active"
-                          transition={MM_SPRING}
-                          className="absolute inset-0 rounded bg-light-primary-soft"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="relative z-10">{item.mobileLabel}</span>
-                    </Link>
-                  );
-                })}
-              </nav>
-              <div className="flex lg:hidden items-center justify-center gap-4 text-xs font-label text-light-on-surface-variant">
-                {SECONDARY_STUDENT_LINKS.map((item) => (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    className={
-                      pathname === item.href
-                        ? "text-light-primary font-semibold"
-                        : "hover:underline"
-                    }
-                  >
-                    {item.label}
-                  </Link>
-                ))}
-              </div>
-            </>
-          )}
-
-          <footer className="pt-gutter-sm border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
-            <span
-              data-design-text-token="label-md"
-              className="font-label text-label-md text-light-on-surface"
-            >
-              MessMate Hostel Portal
-            </span>
-          </footer>
-        </div>
+        <footer className="pt-gutter-sm border-t border-light-outline-variant flex flex-wrap items-center justify-between gap-gutter-sm">
+          <span
+            data-design-text-token="label-md"
+            className="font-label text-label-md text-light-on-surface-variant"
+          >
+            MessMate Hostel Portal
+          </span>
+        </footer>
       </div>
+
+      {/* Single Sticky Mobile Bottom Navigation (<768px) */}
+      {approved && (
+        <nav
+          aria-label="Mobile Student Navigation"
+          style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+          className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-light-surface/95 backdrop-blur border-t border-light-outline-variant shadow-[0_-4px_16px_rgba(0,0,0,0.06)] grid grid-cols-4 gap-1 px-2 pt-1.5 pb-1.5"
+        >
+          {MOBILE_BOTTOM_NAV.map((item) => {
+            const active = pathname === item.href;
+            const MobileIcon = item.Icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md font-label text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                  active
+                    ? "text-light-on-success-container font-semibold"
+                    : "text-light-on-surface-variant hover:bg-light-surface-subtle"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="student-mobile-nav-active"
+                    transition={MM_SPRING}
+                    className="absolute inset-0 rounded-md bg-light-success-container"
+                    aria-hidden="true"
+                  />
+                )}
+                <MobileIcon className="relative z-10 h-4 w-4" aria-hidden="true" />
+                <span className="relative z-10 leading-none">{item.label}</span>
+              </Link>
+            );
+          })}
+          <button
+            type="button"
+            aria-label="Toggle quick navigation menu"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-md font-label text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+              mobileMenuOpen || MOBILE_MORE_LINKS.some((m) => m.href === pathname)
+                ? "text-light-on-success-container font-semibold"
+                : "text-light-on-surface-variant hover:bg-light-surface-subtle"
+            }`}
+          >
+            {(mobileMenuOpen || MOBILE_MORE_LINKS.some((m) => m.href === pathname)) && (
+              <span
+                className="absolute inset-0 rounded-md bg-light-success-container"
+                aria-hidden="true"
+              />
+            )}
+            <MenuIcon className="relative z-10 h-4 w-4" aria-hidden="true" />
+            <span className="relative z-10 leading-none">More</span>
+          </button>
+        </nav>
+      )}
 
       <AnimatePresence>
         {liveToast && (
@@ -725,7 +742,7 @@ function StudentShellInner({
             animate={{ opacity: 1, y: 0, x: "-50%" }}
             exit={{ opacity: 0, y: 10, x: "-50%" }}
             transition={{ duration: 0.2, ease: MM_EASE }}
-            className="fixed bottom-4 lg:bottom-6 left-1/2 z-50 inline-flex items-center gap-gutter-xs px-4 py-2 rounded-full bg-charcoal text-light-on-primary font-label text-label-md shadow-md"
+            className="fixed bottom-20 md:bottom-6 left-1/2 z-50 inline-flex items-center gap-gutter-xs px-4 py-2 rounded-full bg-charcoal text-light-on-primary font-label text-label-md shadow-md"
           >
             <span
               className="material-symbols-outlined text-body-md animate-spin-icon"

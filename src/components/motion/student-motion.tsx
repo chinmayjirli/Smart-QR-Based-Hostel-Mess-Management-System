@@ -1,7 +1,8 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { resolveDishThumbnail } from "@/lib/menu/dish-images";
 
 export const MM_EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -107,32 +108,39 @@ export function HeroFoodArtwork() {
 export function DishVisualThumb({
   dishName,
   size = "sm",
+  decorative = true,
 }: {
   dishName: string;
   size?: "sm" | "md";
+  decorative?: boolean;
 }) {
-  const lower = dishName.toLowerCase();
-  const iconName =
-    lower.includes("dosa") || lower.includes("idli") || lower.includes("uttapam") || lower.includes("vada")
-      ? "bakery_dining"
-      : lower.includes("rice") || lower.includes("biryani") || lower.includes("pulao") || lower.includes("bath") || lower.includes("pongal") || lower.includes("khichdi") || lower.includes("poha") || lower.includes("upma")
-        ? "rice_bowl"
-        : lower.includes("curd") || lower.includes("raita") || lower.includes("buttermilk") || lower.includes("chai") || lower.includes("tea")
-          ? "local_cafe"
-          : lower.includes("sweet") || lower.includes("banana")
-            ? "icecream"
-            : "lunch_dining";
-
-  const dimClass = size === "md" ? "w-9 h-9" : "w-8 h-8";
+  const [imgFailed, setImgFailed] = useState(false);
+  const thumb = resolveDishThumbnail(dishName);
+  const dimClass = size === "md" ? "w-11 h-11" : "w-9 h-9";
+  const pxSize = size === "md" ? 44 : 36;
 
   return (
     <span
-      className={`relative ${dimClass} shrink-0 overflow-hidden rounded bg-light-primary-soft border border-light-primary/20 flex items-center justify-center text-light-primary transition-shadow duration-200 group-hover:shadow-sm`}
-      aria-hidden="true"
+      className={`relative ${dimClass} shrink-0 overflow-hidden rounded-md bg-light-surface-subtle border border-light-outline-variant flex items-center justify-center transition-shadow duration-200 group-hover:shadow-sm`}
+      aria-hidden={decorative || undefined}
     >
-      <span className="material-symbols-outlined text-body-md transition-transform duration-300 ease-out group-hover:scale-110">
-        {iconName}
-      </span>
+      {!imgFailed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={thumb.src}
+          alt={decorative ? "" : thumb.alt}
+          width={pxSize}
+          height={pxSize}
+          loading="lazy"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover transition-transform duration-200 ease-out group-hover:scale-105 group-active:scale-105 motion-reduce:transition-none"
+        />
+      ) : (
+        <span className="material-symbols-outlined text-body-md text-light-success">
+          lunch_dining
+        </span>
+      )}
     </span>
   );
 }

@@ -142,17 +142,21 @@ test("full E2E mess journey: register -> approve -> cancel -> QR -> scan -> serv
   await expect(studentPage).toHaveURL(/\/dashboard$/);
 
   await studentPage.goto("/meals");
-  const tomorrowBreakfastBtn = studentPage
-    .getByRole("button", { name: /Cancel BREAKFAST/i })
-    .nth(1);
-  await expect(tomorrowBreakfastBtn).toBeVisible({ timeout: 15000 });
-  await tomorrowBreakfastBtn.click();
-  await expect(studentPage.getByText(/Cancelled BREAKFAST/i)).toBeVisible({ timeout: 15000 });
+  await studentPage.getByRole("tab", { name: /^1 Week$/i }).click();
+  const istNow = new Date(Date.now() + 330 * 60 * 1000);
+  const tmrwIst = new Date(istNow.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const tmrwBreakfastCard = studentPage.getByTestId(`meal-card-${tmrwIst}-BREAKFAST`);
+  await expect(tmrwBreakfastCard).toBeVisible({ timeout: 15000 });
+  await tmrwBreakfastCard.click();
+  await studentPage.getByRole("button", { name: /Cancel selected meals/i }).click();
+  const holdConfirm = studentPage.getByTestId("hold-confirm-button");
+  await expect(holdConfirm).toBeVisible({ timeout: 10000 });
+  await holdConfirm.dispatchEvent("pointerdown");
+  await expect(studentPage.getByTestId("celebration-banner")).toBeVisible({ timeout: 15000 });
   await studentPage
-    .getByRole("button", { name: /^Un-cancel$/i })
-    .first()
+    .getByRole("button", { name: new RegExp(`Undo Breakfast on ${tmrwIst}`, "i") })
     .click();
-  await expect(studentPage.getByText(/Restored BREAKFAST/i)).toBeVisible({ timeout: 15000 });
+  await expect(studentPage.getByText(/Restored Breakfast/i)).toBeVisible({ timeout: 15000 });
 
   // In DEMO_MODE=true, QR appears live without waiting for cut-off for the active/upcoming meal
   const qrIssueRes = await studentPage.evaluate(async () => {

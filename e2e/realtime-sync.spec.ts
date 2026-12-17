@@ -227,9 +227,13 @@ test.describe.serial("MessMate Real-Time Student & Admin Synchronization (TESTS 
 
       await studentAPage.goto("/meals", { waitUntil: "networkidle" });
       const refundBefore = await studentAPage.locator("#header-refund-badge").textContent();
-      const lunchCancelBtns = studentAPage.getByRole("button", { name: /Cancel LUNCH/i });
-      await lunchCancelBtns.nth(1).click();
-      await expect(studentAPage.getByText(/Cancelled LUNCH/i)).toBeVisible({ timeout: 10000 });
+      await studentAPage.getByRole("tab", { name: /^1 Week$/i }).click();
+      await studentAPage.getByTestId(`meal-card-${tomorrowIst}-LUNCH`).click();
+      await studentAPage.getByRole("button", { name: /Cancel selected meals/i }).click();
+      const holdBtn = studentAPage.getByTestId("hold-confirm-button");
+      await expect(holdBtn).toBeVisible({ timeout: 10000 });
+      await holdBtn.dispatchEvent("pointerdown");
+      await expect(studentAPage.getByTestId("celebration-banner")).toBeVisible({ timeout: 10000 });
 
       await expect(studentAPage.locator("#header-refund-badge")).not.toHaveText(refundBefore ?? "", {
         timeout: 10000,

@@ -52,34 +52,41 @@ export interface IssuedQrPassPayload {
 
 export const QR_STATUS_META: Record<
   MealQrAvailabilityStatus,
-  { shortLabel: string; badgeClass: string }
+  { shortLabel: string; stateLabel: string; badgeClass: string }
 > = {
   READY: {
     shortLabel: "Ready",
+    stateLabel: "READY",
     badgeClass: "bg-light-success-container text-light-on-success-container",
   },
   SERVED: {
-    shortLabel: "Served",
+    shortLabel: "Used",
+    stateLabel: "USED",
     badgeClass: "bg-light-surface-container text-light-on-surface",
   },
   BEFORE_CUTOFF: {
-    shortLabel: "Locked",
+    shortLabel: "Not Yet",
+    stateLabel: "NOT AVAILABLE YET",
     badgeClass: "bg-light-warning-container text-light-on-warning-container",
   },
   CANCELLED: {
     shortLabel: "Cancelled",
+    stateLabel: "INVALID",
     badgeClass: "bg-light-warning-container text-light-on-warning-container",
   },
   MEAL_CLOSED: {
     shortLabel: "Closed",
+    stateLabel: "INVALID",
     badgeClass: "bg-light-error-container text-light-on-error-container",
   },
   WINDOW_ENDED: {
-    shortLabel: "Ended",
+    shortLabel: "Expired",
+    stateLabel: "EXPIRED",
     badgeClass: "bg-light-surface-container text-light-on-surface-variant",
   },
   INELIGIBLE: {
-    shortLabel: "Unavailable",
+    shortLabel: "Invalid",
+    stateLabel: "INVALID",
     badgeClass: "bg-light-error-container text-light-on-error-container",
   },
 };

@@ -185,3 +185,27 @@ export function getDefaultQrMealTarget(now: Date = new Date()): {
   if (mins <= 1290) return { mealDate: istDate, mealType: "DINNER" };
   return { mealDate: addIstDays(istDate, 1), mealType: "BREAKFAST" };
 }
+
+/**
+ * Returns inclusive IST month bounds ("YYYY-MM-01" .. "YYYY-MM-<lastDay>") for a given date.
+ */
+export function getIstMonthBounds(now: Date = new Date()): {
+  monthStartIst: string;
+  monthEndIst: string;
+  monthLabel: string;
+} {
+  const todayIst = toIstDateString(now);
+  const { year, month } = parseIstDateParts(todayIst);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, "0");
+  const monthLabel = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+  return {
+    monthStartIst: `${year}-${mm}-01`,
+    monthEndIst: `${year}-${mm}-${String(daysInMonth).padStart(2, "0")}`,
+    monthLabel,
+  };
+}

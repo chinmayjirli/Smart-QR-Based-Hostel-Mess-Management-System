@@ -2,10 +2,21 @@ import { ComplaintStatus, MealType, PaymentMode, PlanType } from "@prisma/client
 import { z } from "zod";
 import { istDateStringSchema, rupeeAmountSchema } from "@/lib/validation/admin";
 
-export const cancelMealsSchema = z.object({
-  dates: z.array(istDateStringSchema).min(1).max(31),
-  meals: z.array(z.nativeEnum(MealType)).min(1).max(3),
+export const cancelSlotItemSchema = z.object({
+  mealDate: istDateStringSchema,
+  mealType: z.nativeEnum(MealType),
 });
+
+export const cancelMealsSchema = z.union([
+  z.object({
+    dates: z.array(istDateStringSchema).min(1).max(31),
+    meals: z.array(z.nativeEnum(MealType)).min(1).max(3),
+  }),
+  z.object({
+    slots: z.array(cancelSlotItemSchema).min(1).max(93),
+    partialOk: z.boolean().optional(),
+  }),
+]);
 
 export const uncancelMealSchema = z.object({
   mealDate: istDateStringSchema,

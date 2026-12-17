@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
     await requireAuth(Role.STUDENT);
     const startDate = req.nextUrl.searchParams.get("startDate") ?? toIstDateString();
     const daysParam = Number(req.nextUrl.searchParams.get("days") ?? "7");
-    const days = Number.isFinite(daysParam) ? Math.min(Math.max(daysParam, 1), 30) : 7;
+    const days = Number.isFinite(daysParam) ? Math.min(Math.max(daysParam, 1), 31) : 7;
 
     const menu = await getResolvedMenuForRange(startDate, days);
     return NextResponse.json(menu);

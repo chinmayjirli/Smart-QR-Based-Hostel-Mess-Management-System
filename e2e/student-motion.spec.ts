@@ -115,13 +115,12 @@ test.describe("Student Dashboard Motion Graphics & Interactions", () => {
         timeout: 15000,
       });
 
-      // Open Cancel Meal & test animated calendar modal
+      // Open Cancel Meal & test animated 30-day calendar range view
       await page.getByRole("link", { name: /^Cancel Meal$/i }).first().click();
       await page.waitForURL("**/meals", { timeout: 15000 });
-      await page.getByRole("button", { name: /Open calendar to cancel multiple days/i }).click();
-      await expect(page.locator("#calendar-modal")).toBeVisible();
-      await page.getByRole("button", { name: /Close calendar/i }).click();
-      await expect(page.locator("#calendar-modal")).toBeHidden();
+      await page.getByRole("tab", { name: /^Calendar$/i }).click();
+      await expect(page.getByLabel(/30-day calendar range picker/i)).toBeVisible();
+      await page.getByRole("tab", { name: /^1 Day$/i }).click();
 
       // Mobile viewport + reduced motion emulation
       await page.emulateMedia({ reducedMotion: "reduce" });

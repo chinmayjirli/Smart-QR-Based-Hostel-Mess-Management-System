@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertValidPaise,
   computeCappedRefundAddition,
+  computeSequentialCappedRefund,
   formatInr,
   paiseToRupeesString,
   rupeesToPaise,
@@ -37,5 +38,25 @@ describe("Integer paise money utilities", () => {
     expect(computeCappedRefundAddition(298000, 5000, 300000)).toBe(2000);
     expect(computeCappedRefundAddition(300000, 5000, 300000)).toBe(0);
     expect(computeCappedRefundAddition(310000, 5000, 300000)).toBe(0);
+  });
+
+  it("computes sequential capped refund preview matching server per-slot credit math", () => {
+    const partial = computeSequentialCappedRefund({
+      currentBalancePaise: 7000,
+      feePaidCapPaise: 10000,
+      perSlotEstimatedRefundPaise: [4000, 4000, 4000],
+    });
+    expect(partial.perSlotCreditsPaise).toEqual([3000, 0, 0]);
+    expect(partial.totalRefundPaise).toBe(3000);
+    expect(partial.remainingCapPaise).toBe(0);
+
+    const exactSplit = computeSequentialCappedRefund({
+      currentBalancePaise: 4000,
+      feePaidCapPaise: 10000,
+      perSlotEstimatedRefundPaise: [4000, 4000],
+    });
+    expect(exactSplit.perSlotCreditsPaise).toEqual([4000, 2000]);
+    expect(exactSplit.totalRefundPaise).toBe(6000);
+    expect(exactSplit.remainingCapPaise).toBe(0);
   });
 });

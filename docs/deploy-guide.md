@@ -33,8 +33,9 @@ In Vercel Project Settings -> Environment Variables:
   - `DEMO_MODE="false"` (MANDATORY in production!)
   - `EMAIL_DRIVER="gmail"`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` (16-char Google App Password), and `EMAIL_FROM_NAME="Hostel Mess Portal"`.
   - `SESSION_SECRET` and `PHONE_ENCRYPTION_KEY` generated via `openssl rand -hex 32` (different values for dev vs prod).
-  - `GEMINI_API_KEY` set for the Admin AI Ingredient Helper.
+  - `GEMINI_API_KEY` and `GEMINI_MODEL` are optional (only needed for backend `/api/admin/ai-*` endpoints; the `/admin/ai-helper` **Meal Preparation Planner** computes quantities 100% deterministically from PostgreSQL `APPROVED` recipes and live student booking counts). Keep `NVIDIA_ENABLED="false"` unless explicitly configuring NVIDIA NIM as a secondary fallback.
   - `CRON_SECRET` set (Vercel sends `Authorization: Bearer <CRON_SECRET>` to `/api/cron/keep-alive`).
+  - **Vercel Build Command**: Set Build Command to `npx prisma generate && npm run build` so Prisma Client is generated during Vercel deployments.
 
 ## 4. Run Production Migrations & Seed First Admin
 
@@ -45,7 +46,7 @@ npx prisma migrate deploy
 ADMIN_SEED_NAME="Mess Admin" ADMIN_SEED_EMAIL="admin@college.edu" ADMIN_SEED_PASSWORD="StrongPassword!" npm run db:seed
 ```
 
-> Verify `/api/health` returns `{"ok":true,"database":"connected"}` and that `0002_rls_and_immutability` RLS policies and `audit_log` trigger are active.
+> Verify `/api/health` returns `{"ok":true,"database":"connected"}` and that all migrations (`0001_init` through `0012_meal_waste_logs`), RLS deny-all policies, and `audit_log` triggers are active. Never run `npm run db:demo-seed` on production (`assertDemoSeedAllowed` blocks it automatically).
 
 ## 5. Run Startup Check & Deployed Smoke Test
 

@@ -261,4 +261,69 @@ describe("ingredient-calculator (Phase 3 deterministic engine)", () => {
     expect(closedResult.mealCountUsed).toBe(0);
     expect(closedResult.calculations[0]?.ingredients[0]?.displayTotal).toBe("0 g");
   });
+
+  it("associates menu dish formatting variants (e.g. 'Potato-Fry' / ' Potato  Fry ') cleanly with approved Potato Fry recipe", async () => {
+    mockCounts.mockResolvedValue({
+      mealDate: "2026-12-18",
+      mealType: MealType.LUNCH,
+      cutoffUtc: "2026-12-18T03:00:00.000Z",
+      isLocked: true,
+      lockedAt: "2026-12-18T03:00:00.000Z",
+      eligibleCount: 30,
+      cancelledCount: 0,
+      prebookedGuests: 0,
+      walkInBuffer: 2,
+      prepCount: 32,
+      lateAdditions: 0,
+      lateCancellations: 0,
+      walkInActual: 0,
+      effectiveServeCount: 30,
+    });
+    mockMenu.mockResolvedValue({
+      days: [
+        {
+          mealDate: "2026-12-18",
+          meals: [
+            {
+              mealType: MealType.LUNCH,
+              source: "DAILY",
+              dishes: ["Potato-Fry", "Unknown Mystery Side"],
+              isMealClosed: false,
+              closedReason: null,
+            },
+          ],
+        },
+      ],
+    });
+    mockRecipes.mockResolvedValue([
+      makeApprovedRecipe({
+        id: "rec_potato_fry",
+        normalizedDishName: "potato fry",
+        displayName: "Potato Fry",
+        ingredients: [
+          { name: "Potato", quantityPerServing: 75, unit: "g" },
+          { name: "Cooking Oil", quantityPerServing: 7, unit: "ml" },
+          { name: "Chilli, Turmeric & Mustard Seeds", quantityPerServing: 3, unit: "g" },
+        ],
+      }),
+    ]);
+
+    const res = await calculateAuthoritativeMealIngredients({
+      mealDate: "2026-12-18",
+      mealType: MealType.LUNCH,
+      dishNames: ["Potato-Fry", "Unknown Mystery Side"],
+    });
+
+    expect(res.authoritativeCounts.eligibleCount).toBe(30);
+    expect(res.authoritativeCounts.walkInBuffer).toBe(2);
+    expect(res.mealCountUsed).toBe(32);
+    expect(res.calculations).toHaveLength(1);
+    expect(res.calculations[0]?.recipeName).toBe("Potato Fry");
+    expect(res.calculations[0]?.ingredients[0]?.rawTotalQuantity).toBe(2400);
+    expect(res.calculations[0]?.ingredients[1]?.rawTotalQuantity).toBe(224);
+    expect(res.calculations[0]?.ingredients[2]?.rawTotalQuantity).toBe(96);
+    expect(res.missingRecipes).toEqual([
+      { displayName: "Unknown Mystery Side", normalizedDishName: "unknown mystery side" },
+    ]);
+  });
 });

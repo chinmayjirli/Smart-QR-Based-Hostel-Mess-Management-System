@@ -1,4 +1,4 @@
-import { ApprovalStatus, MealType, PaymentMode, PlanType, Role } from "@prisma/client";
+import { ApprovalStatus, MealType, PaymentMode, PlanType, RecipeStatus, Role } from "@prisma/client";
 import sharp from "sharp";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db/prisma";
@@ -7,6 +7,9 @@ import { hashPassword } from "@/lib/security/crypto";
 import { createFixedClock } from "@/lib/time/clock";
 import { approvePendingStudent } from "@/services/approval.service";
 import { loginWithPassword, registerStudent, verifyLoginOtp } from "@/services/auth.service";
+import { getFinalizedMenuDishesForRecipeCoverage } from "@/lib/menu/finalized-menu";
+import { calculateAuthoritativeMealIngredients } from "@/lib/ai/ingredient-calculator";
+import { formatPlannerIngredientQuantity } from "@/lib/recipes/unit-conversion";
 import { getResolvedMenuForRange, syncFinalized14DayMenu, upsertDailyMenu } from "@/services/menu.service";
 import { issueOrGetStudentQrPass, scanQrPass } from "@/services/qr.service";
 import { getAdminDashboardSummary } from "@/services/report.service";
@@ -33,6 +36,9 @@ async function resetWholeTestDb() {
       "menu_cycles",
       "menu_templates",
       "menu_items",
+      "recipe_versions",
+      "recipe_ingredients",
+      "recipes",
       "recipes_cache",
       "terms",
       "meal_settings",
@@ -188,10 +194,37 @@ describe("Student Data Cleanup & Fresh 50-Student Seed Integration", () => {
     expect(seeded.alreadySeeded).toBe(false);
     expect(seeded.studentsSeeded).toBe(50);
 
-    // Re-running seed must be idempotent and never duplicate records
+    // Simulate legacy pre-recipe state: remove recipes and verify re-running seedDemoDataset populates & approves all 63 dishes including Potato Fry
+    await prisma.recipe.deleteMany({});
     const secondSeed = await seedDemoDataset(prisma, { now: seedNow, skipPhotos: true, env: demoEnv });
     expect(secondSeed.alreadySeeded).toBe(true);
     expect(await prisma.studentProfile.count()).toBe(50);
+
+    const finalizedCoverage = getFinalizedMenuDishesForRecipeCoverage();
+    const approvedRecipes = await prisma.recipe.findMany({
+      where: { status: RecipeStatus.APPROVED },
+    });
+    expect(approvedRecipes.length).toBe(finalizedCoverage.length);
+
+    const potatoFryCalc = await calculateAuthoritativeMealIngredients({
+      mealDate: "2026-12-18",
+      mealType: MealType.LUNCH,
+      dishNames: ["Potato Fry"],
+      now: new Date("2026-12-18T01:00:00.000Z"),
+    });
+    expect(potatoFryCalc.missingRecipes).toHaveLength(0);
+    expect(potatoFryCalc.unapprovedRecipes).toHaveLength(0);
+    expect(potatoFryCalc.calculations).toHaveLength(1);
+    expect(potatoFryCalc.calculations[0]?.recipeName).toBe("Potato Fry");
+    const potatoLine = potatoFryCalc.calculations[0]!.ingredients.find(
+      (i) => i.normalizedName === "potato"
+    )!;
+    const displayKg = formatPlannerIngredientQuantity({
+      rawQuantity: potatoLine.rawTotalQuantity,
+      sourceUnit: potatoLine.perServingUnit,
+    });
+    expect(displayKg.unit).toBe("kg");
+    expect(displayKg.displayText).toMatch(/^\d+\.\d{2} kg$/);
 
     // Check status distribution & dashboard counts
     const summary = await getAdminDashboardSummary(seedNow);

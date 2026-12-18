@@ -12,7 +12,7 @@ export async function GET() {
     await requireAuth(Role.ADMIN);
 
     const geminiConfigured = geminiProvider.isEnabledAndConfigured();
-    const nvidiaEnabled = process.env.NVIDIA_ENABLED === "true";
+    const nvidiaEnabled = process.env.NVIDIA_ENABLED?.trim().toLowerCase() === "true";
     const nvidiaConfigured = isNvidiaProviderConfigured();
 
     return NextResponse.json(

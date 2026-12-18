@@ -330,19 +330,23 @@ export async function calculateAuthoritativeMealIngredients(input: {
       ? input.dishNames.map((d) => normalizeRecipeKey(d))
       : (resolvedMeal?.dishes ?? []).map((d) => normalizeRecipeKey(d));
 
-  const uniqueDishes: Array<{ display: string; normalized: string }> = [];
+  const uniqueDishes: Array<{ display: string; normalized: string; lookupKeys: string[] }> = [];
   const seenDishKeys = new Set<string>();
+  const allLookupKeys = new Set<string>();
   for (const item of requestedDishes) {
     if (!item.normalized || seenDishKeys.has(item.normalized)) continue;
     seenDishKeys.add(item.normalized);
-    uniqueDishes.push(item);
+    const spaceVariant = item.normalized.replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+    const keys = spaceVariant !== item.normalized ? [item.normalized, spaceVariant] : [item.normalized];
+    keys.forEach((k) => allLookupKeys.add(k));
+    uniqueDishes.push({ display: item.display, normalized: item.normalized, lookupKeys: keys });
   }
 
   const dbRecipes =
-    uniqueDishes.length > 0
+    allLookupKeys.size > 0
       ? await prisma.recipe.findMany({
           where: {
-            normalizedDishName: { in: uniqueDishes.map((d) => d.normalized) },
+            normalizedDishName: { in: Array.from(allLookupKeys) },
           },
           include: {
             ingredients: { orderBy: { sortOrder: "asc" } },
@@ -357,7 +361,9 @@ export async function calculateAuthoritativeMealIngredients(input: {
   const missingRecipes: Array<{ displayName: string; normalizedDishName: string }> = [];
 
   for (const dish of uniqueDishes) {
-    const rec = recipeByNormalized.get(dish.normalized);
+    const rec = dish.lookupKeys
+      .map((k) => recipeByNormalized.get(k))
+      .find((matched): matched is NonNullable<typeof matched> => Boolean(matched));
     if (!rec) {
       missingRecipes.push({
         displayName: dish.display,

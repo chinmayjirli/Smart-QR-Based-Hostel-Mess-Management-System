@@ -17,10 +17,6 @@ import {
 import { encryptPhone, hashPassword } from "@/lib/security/crypto";
 import { addIstDays, istDateTimeToUtcDate } from "@/lib/time/ist";
 import { userRepository } from "@/repositories/user.repository";
-import {
-  APPROXIMATE_DISCLAIMER,
-  getOrGenerateScaledIngredients,
-} from "@/services/ai-helper.service";
 import { approvePendingStudent } from "@/services/approval.service";
 import { cancelMealsForStudent, uncancelMealForStudent } from "@/services/cancellation.service";
 import { getResolvedMenuForRange } from "@/services/menu.service";
@@ -441,20 +437,5 @@ describe("Phase 4 Bug Bash Real-PostgreSQL Scenarios", () => {
     const csvText = await new Response(csvStream).text();
     expect(csvText).toContain("Label,Booked,Served");
     expect(csvText).toContain('"TOTAL",0,0,0,0,0.00,0');
-
-    // Gemini quota failure returns manual fallback cleanly
-    const aiFallback = await getOrGenerateScaledIngredients(
-      { dishName: "Dal Tadka", studentCount: 150 },
-      {
-        geminiClient: {
-          async fetchPerServingIngredients() {
-            throw new Error("GEMINI_HTTP_429");
-          },
-        },
-      }
-    );
-    expect(aiFallback.fallbackRequired).toBe(true);
-    expect(aiFallback.source).toBe("MANUAL_FALLBACK");
-    expect(aiFallback.disclaimer).toBe(APPROXIMATE_DISCLAIMER);
   });
 });

@@ -1,4 +1,4 @@
-import { MealType, Prisma, RecipeStatus, Role } from "@prisma/client";
+import { MealType, Prisma, PrismaClient, RecipeStatus, Role } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { SAMPLE_14_DAY_VEG_RECIPES } from "@/lib/recipes/sample-recipes";
@@ -331,12 +331,14 @@ export async function approveRecipe(input: {
   ipAddress: string;
   reviewNote?: string;
   now?: Date;
+  dbClient?: PrismaClient;
 }) {
   assertAdminRole(input.actorRole);
   const parsed = recipeApproveInputSchema.parse({ reviewNote: input.reviewNote });
   const now = input.now ?? new Date();
+  const client = input.dbClient ?? prisma;
 
-  return prisma.$transaction(async (tx) => {
+  return client.$transaction(async (tx) => {
     const existing = await tx.recipe.findUnique({
       where: { id: input.id },
       include: { ingredients: { orderBy: { sortOrder: "asc" } } },

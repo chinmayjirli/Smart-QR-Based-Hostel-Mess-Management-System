@@ -6,6 +6,7 @@ import {
   type AiMealRecommendationContext,
   AiProviderError,
   generateWithConfiguredProviders,
+  isValidConfiguredSecret,
   parseAndValidateAiRecommendation,
 } from "@/lib/ai/provider";
 
@@ -249,5 +250,42 @@ describe("AI provider abstraction (Gemini primary + optional NVIDIA NIM)", () =>
       chat_template_kwargs?: { enable_thinking?: boolean };
     };
     expect(sentBody.chat_template_kwargs?.enable_thinking).toBe(false);
+  });
+
+  it("rejects placeholder secrets and triggers NVIDIA fallback when primary GEMINI_API_KEY is missing or placeholder", async () => {
+    expect(isValidConfiguredSecret(undefined)).toBe(false);
+    expect(isValidConfiguredSecret("")).toBe(false);
+    expect(isValidConfiguredSecret("short")).toBe(false);
+    expect(isValidConfiguredSecret("replace-with-gemini-api-key")).toBe(false);
+    expect(isValidConfiguredSecret("placeholder")).toBe(false);
+    expect(isValidConfiguredSecret("your-api-key")).toBe(false);
+    expect(isValidConfiguredSecret("<gemini-key>")).toBe(false);
+    expect(isValidConfiguredSecret("AQ.Ab8RN6validtesttoken123")).toBe(true);
+    expect(isValidConfiguredSecret("nvapi-validtesttoken123")).toBe(true);
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: VALID_AI_JSON } }],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const res = await generateWithConfiguredProviders(SAMPLE_CONTEXT, {
+      primaryProvider: geminiProvider,
+      secondaryProvider: nvidiaProvider,
+      env: {
+        NODE_ENV: "test",
+        GEMINI_API_KEY: "replace-with-gemini-api-key",
+        NVIDIA_ENABLED: "true",
+        NVIDIA_API_KEY: "nvapi-valid-test-key-12345",
+        NVIDIA_MODEL: "nvidia/nemotron-3.5-lightning-30b-a3b",
+      },
+    });
+
+    expect(res.provider).toBe("NVIDIA");
+    expect(res.model).toBe("nvidia/nemotron-3.5-lightning-30b-a3b");
+    expect(res.recommendation.suggestedDish).toBe("Veg Biryani");
   });
 });

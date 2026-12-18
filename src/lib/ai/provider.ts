@@ -107,10 +107,16 @@ export interface AiProvider {
 export function isValidConfiguredSecret(val: string | undefined): val is string {
   if (!val) return false;
   const trimmed = val.trim();
+  const lower = trimmed.toLowerCase();
   return (
     trimmed.length >= 8 &&
-    !trimmed.startsWith("replace-with-") &&
-    !trimmed.includes("[PROJECT_REF]")
+    !lower.includes("replace-with-") &&
+    !trimmed.includes("[PROJECT_REF]") &&
+    !trimmed.includes("[PASSWORD]") &&
+    !lower.startsWith("your-") &&
+    !lower.startsWith("changeme") &&
+    lower !== "placeholder" &&
+    !(trimmed.startsWith("<") && trimmed.endsWith(">"))
   );
 }
 

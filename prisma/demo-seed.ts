@@ -7,6 +7,7 @@ import {
   PlanType,
   PrismaClient,
   QrPassStatus,
+  RecipeStatus,
   Role,
   ServeMethod,
 } from "@prisma/client";
@@ -36,7 +37,7 @@ import { getMealScheduleForDate } from "../src/services/lifecycle.service";
 import { FINALIZED_MENU_ANCHOR_DATE } from "../src/lib/menu/finalized-menu";
 import { syncFinalized14DayMenu } from "../src/services/menu.service";
 import { submitMealRating } from "../src/services/rating.service";
-import { seedSampleRecipes } from "../src/services/recipe.service";
+import { approveRecipe, seedSampleRecipes } from "../src/services/recipe.service";
 import { markStudentRefundPaid } from "../src/services/refund.service";
 import { DEMO_STUDENTS, renderInitialsAvatarBuffer } from "./demo-data";
 import { loadLocalEnvForCli } from "./demo-env";
@@ -107,6 +108,33 @@ export interface DemoSeedOptions {
   rootDir?: string;
 }
 
+async function ensureDemoRecipesSeededAndApproved(
+  prisma: PrismaClient,
+  adminId: string,
+  now: Date
+) {
+  await seedSampleRecipes(prisma);
+  const unapprovedCurated = await prisma.recipe.findMany({
+    where: {
+      source: "CURATED_SAMPLE",
+      status: RecipeStatus.SAMPLE_UNVERIFIED,
+    },
+    select: { id: true },
+  });
+
+  for (const rec of unapprovedCurated) {
+    await approveRecipe({
+      id: rec.id,
+      actorId: adminId,
+      actorRole: Role.ADMIN,
+      ipAddress: "127.0.0.1",
+      reviewNote: "Verified curated 14-day vegetarian baseline for local demo walkthrough",
+      now,
+      dbClient: prisma,
+    });
+  }
+}
+
 export async function seedDemoDataset(
   prisma: PrismaClient,
   optionsOrDate: Date | DemoSeedOptions = {}
@@ -131,6 +159,15 @@ export async function seedDemoDataset(
     where: { role: Role.STUDENT, email: { in: demoEmails } },
   });
   if (existingSeedCount >= DEMO_STUDENTS.length) {
+    const existingAdmin = await prisma.user.findFirst({
+      where: { role: Role.ADMIN, isActive: true },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    if (existingAdmin) {
+      await ensureDemoRecipesSeededAndApproved(prisma, existingAdmin.id, now);
+    }
+
     const credsFile = await writeLocalCredentialsFile(
       rootDir,
       primaryAdminEmail,
@@ -283,7 +320,7 @@ export async function seedDemoDataset(
       clearWeeklyTemplates: true,
     });
   }
-  await seedSampleRecipes(prisma);
+  await ensureDemoRecipesSeededAndApproved(prisma, admin1.id, now);
 
   // 4. Seed Photos & Register/Verify all 50 Students via real services
   const skipPhotoImage = await renderInitialsAvatarBuffer("MessMate Demo", 0, "jpeg");

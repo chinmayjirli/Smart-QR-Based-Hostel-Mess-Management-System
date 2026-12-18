@@ -652,7 +652,7 @@ function AdminShellInner({
                     Admin Panel
                   </Link>
                   <span className="text-[#526071]">/</span>
-                  <span className="font-semibold text-[#243447]">AI Helper</span>
+                  <span className="font-semibold text-[#243447]">Meal Preparation Planner</span>
                 </nav>
               ) : (
                 <Link

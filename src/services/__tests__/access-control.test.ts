@@ -43,9 +43,6 @@ import { GET as getAdminAiProviderStatus } from "@/app/api/admin/ai-recommendati
 import { GET as getAdminAiRecommendationDetail } from "@/app/api/admin/ai-recommendations/[id]/route";
 import { POST as applyAdminAiRecommendation } from "@/app/api/admin/ai-recommendations/[id]/apply/route";
 import { POST as reviewAdminAiRecommendation } from "@/app/api/admin/ai-recommendations/[id]/review/route";
-import { GET as getAdminWaste, POST as createAdminWaste } from "@/app/api/admin/waste/route";
-import { PATCH as updateAdminWaste } from "@/app/api/admin/waste/[id]/route";
-import { POST as explainAdminWaste } from "@/app/api/admin/waste/explain/route";
 import { GET as getAdminRecipes, POST as createAdminRecipe } from "@/app/api/admin/recipes/route";
 import { GET as calculateAdminRecipes } from "@/app/api/admin/recipes/calculate/route";
 import { POST as approveAdminRecipe } from "@/app/api/admin/recipes/[id]/approve/route";
@@ -140,36 +137,6 @@ describe("access control & IDOR protection", () => {
 
     const aiStatusRes = await getAdminAiProviderStatus();
     expect(aiStatusRes.status).toBe(403);
-
-    const wasteGetRes = await getAdminWaste(
-      new NextRequest("http://localhost:3000/api/admin/waste")
-    );
-    expect(wasteGetRes.status).toBe(403);
-
-    const wastePostRes = await createAdminWaste(
-      new NextRequest("http://localhost:3000/api/admin/waste", {
-        method: "POST",
-        body: "{}",
-      })
-    );
-    expect(wastePostRes.status).toBe(403);
-
-    const wastePatchRes = await updateAdminWaste(
-      new NextRequest("http://localhost:3000/api/admin/waste/w_1", {
-        method: "PATCH",
-        body: "{}",
-      }),
-      { params: Promise.resolve({ id: "w_1" }) }
-    );
-    expect(wastePatchRes.status).toBe(403);
-
-    const wasteExplainRes = await explainAdminWaste(
-      new NextRequest("http://localhost:3000/api/admin/waste/explain", {
-        method: "POST",
-        body: "{}",
-      })
-    );
-    expect(wasteExplainRes.status).toBe(403);
   });
 
   it("prevents a student from reading another student's signed photo link", async () => {

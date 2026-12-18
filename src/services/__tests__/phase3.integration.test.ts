@@ -5,7 +5,6 @@ import { prisma } from "@/lib/db/prisma";
 import { hashPassword } from "@/lib/security/crypto";
 import { createFixedClock } from "@/lib/time/clock";
 import { studentRepository } from "@/repositories/student.repository";
-import { listMenuDishRecipeCoverage, saveRecipeCacheEdit } from "@/services/ai-helper.service";
 import { approvePendingStudent } from "@/services/approval.service";
 import { registerStudent, verifyRegistrationOtp } from "@/services/auth.service";
 import {
@@ -265,19 +264,5 @@ describe("Phase 3 Demo Seed & 30-day Report Real-PG Integration", () => {
     expect(afterOverride.days[0]?.meals[1]?.dishes).toEqual(["Pongal", "Curd"]);
     expect(afterOverride.days[14]?.meals[1]?.source).toBe("CYCLE");
     expect(afterOverride.days[14]?.meals[1]?.dishes).toContain("Chapati");
-
-    // Recipe coverage reflects missing vs cached without inventing values
-    const beforeCoverage = await listMenuDishRecipeCoverage();
-    expect(beforeCoverage.every((d) => d.status === "MISSING")).toBe(true);
-    await saveRecipeCacheEdit({
-      adminUserId: admin.id,
-      dishName: "Chapati",
-      ingredients: [{ name: "Whole wheat flour", quantityPerServing: 70, unit: "g" }],
-      studentCount: 100,
-      ipAddress: "127.0.0.1",
-    });
-    const afterCoverage = await listMenuDishRecipeCoverage();
-    expect(afterCoverage.find((d) => d.normalizedDishName === "chapati")?.status).toBe("CACHED");
-    expect(afterCoverage.find((d) => d.normalizedDishName === "sambar")?.status).toBe("MISSING");
   });
 });

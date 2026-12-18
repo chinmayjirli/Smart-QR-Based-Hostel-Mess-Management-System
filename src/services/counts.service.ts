@@ -104,6 +104,16 @@ export async function getMealCountsAndEnsureSnapshot(
     const sub = selectEffectiveSubscription(p.subscriptions, mealDate);
     return computePlanLifecycleState(sub, mealDate).canViewAndEat;
   });
+  const eligibleStudentIds = new Set(eligibleStudents.map((p) => p.id));
+
+  // Deduplicate cancellations strictly per eligible student to prevent duplicate
+  // rows or ineligible/suspended students' cancellations from skewing prep counts.
+  const eligibleCancelByStudent = new Map<string, (typeof cancellations)[number]>();
+  for (const row of cancellations) {
+    if (!eligibleStudentIds.has(row.studentId)) continue;
+    eligibleCancelByStudent.set(row.studentId, row);
+  }
+  const eligibleCancellations = Array.from(eligibleCancelByStudent.values());
 
   const prebookedGuests = guestRows
     .filter((g) => !g.isWalkIn)
@@ -113,7 +123,7 @@ export async function getMealCountsAndEnsureSnapshot(
     .reduce((sum, g) => sum + g.guestCount, 0);
 
   // Derive snapshot counts strictly from pre-cutoff timestamps
-  const cancelledBeforeCutoff = cancellations.filter(
+  const cancelledBeforeCutoff = eligibleCancellations.filter(
     (c) =>
       c.status === CancellationStatus.CANCELLED &&
       c.cancelledAt.getTime() < schedule.cutoffUtc.getTime()
@@ -150,14 +160,14 @@ export async function getMealCountsAndEnsureSnapshot(
     }
   }
 
-  const lateCancellations = cancellations.filter(
+  const lateCancellations = eligibleCancellations.filter(
     (c) =>
       c.status === CancellationStatus.CANCELLED &&
       c.isAdminAction &&
       c.cancelledAt.getTime() >= schedule.cutoffUtc.getTime()
   ).length;
 
-  const lateAdditions = cancellations.filter(
+  const lateAdditions = eligibleCancellations.filter(
     (c) =>
       c.status === CancellationStatus.UNCANCELLED &&
       c.isAdminAction &&
@@ -191,7 +201,7 @@ export async function getMealCountsAndEnsureSnapshot(
     };
   }
 
-  const currentCancelled = cancellations.filter(
+  const currentCancelled = eligibleCancellations.filter(
     (c) => c.status === CancellationStatus.CANCELLED
   ).length;
   const walkInBuffer = await computeWalkInBuffer(mealDate, mealType);

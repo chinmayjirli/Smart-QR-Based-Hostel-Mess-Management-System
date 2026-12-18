@@ -104,7 +104,7 @@ test("student & admin portals stay free of horizontal overflow across 320px–19
       await assertNoHorizontalOverflowAcrossViewports(adminPage, route);
     }
 
-    // Focused Desktop / Tablet / Mobile check for redesigned AI Meal Intelligence page
+    // Focused Desktop / Tablet / Mobile check for redesigned Meal Preparation Planner page
     for (const vp of [
       { width: 1366, height: 768 },
       { width: 768, height: 1024 },
@@ -113,13 +113,13 @@ test("student & admin portals stay free of horizontal overflow across 320px–19
       await adminPage.setViewportSize(vp);
       await adminPage.goto("/admin/ai-helper", { waitUntil: "load" });
       await expect(
-        adminPage.getByRole("heading", { name: "AI Meal Intelligence" })
+        adminPage.getByRole("heading", { name: "Meal Preparation Planner" })
       ).toBeVisible({ timeout: 15_000 });
       await expect(
-        adminPage.getByRole("heading", { name: /Today's Meal Overview/i })
+        adminPage.getByRole("heading", { name: /^Meal Selection$/i })
       ).toBeVisible();
       await expect(
-        adminPage.getByRole("heading", { name: /MessMate AI Assistant/i })
+        adminPage.getByRole("heading", { name: /^Live Student Meal Count$/i })
       ).toBeVisible();
       const overflowPx = await adminPage.evaluate(
         () => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
@@ -127,11 +127,18 @@ test("student & admin portals stay free of horizontal overflow across 320px–19
       expect(overflowPx, `/admin/ai-helper @ ${vp.width}x${vp.height}`).toBe(0);
     }
 
-    await adminPage.getByTestId("btn-open-generate").click();
-    await expect(adminPage.getByRole("dialog")).toBeVisible();
-    await expect(adminPage.getByLabel(/Optional Instructions/i)).toBeVisible();
-    await adminPage.getByRole("button", { name: "Close modal" }).click();
-    await expect(adminPage.getByRole("dialog")).toBeHidden();
+    await expect(adminPage.getByTestId("preparation-quantity-report")).toHaveCount(0);
+    await adminPage.getByTestId("btn-recommend-ingredients").click();
+    await expect(adminPage.getByTestId("preparation-quantity-report")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(
+      adminPage.getByTestId("preparation-ingredients-table")
+    ).toBeVisible({ timeout: 15_000 });
+    const postReportOverflowPx = await adminPage.evaluate(
+      () => Math.max(0, document.documentElement.scrollWidth - window.innerWidth)
+    );
+    expect(postReportOverflowPx, "/admin/ai-helper post-report @ 390x844").toBe(0);
   } finally {
     await studentCtx.close();
     await adminCtx.close();

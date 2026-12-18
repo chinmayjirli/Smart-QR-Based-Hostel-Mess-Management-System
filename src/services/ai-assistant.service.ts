@@ -8,11 +8,10 @@ import {
 } from "@/lib/ai/provider";
 import { ForbiddenError, ServiceUnavailableError } from "@/lib/errors";
 import { enforceAdminAiRateLimit } from "@/lib/security/rate-limit";
-import { addIstDays, toIstDateString } from "@/lib/time/ist";
+import { toIstDateString } from "@/lib/time/ist";
 import { listRecommendations } from "@/services/ai-recommendation.service";
 import { getMealCountsAndEnsureSnapshot } from "@/services/counts.service";
 import { getResolvedMenuForRange } from "@/services/menu.service";
-import { getWasteAnalytics } from "@/services/waste-analysis.service";
 
 export const aiAssistantMessageSchema = z.object({
   role: z.enum(["user", "assistant"]),
@@ -58,7 +57,7 @@ export interface AiAssistantResult {
 }
 
 export async function gatherReadOnlyAssistantContext(todayIst: string, now: Date) {
-  const [menuRes, recsRes, countsRes, waste7dRes, waste30dRes] = await Promise.allSettled([
+  const [menuRes, recsRes, countsRes] = await Promise.allSettled([
     getResolvedMenuForRange(todayIst, 2),
     listRecommendations({}),
     Promise.all([
@@ -66,8 +65,6 @@ export async function gatherReadOnlyAssistantContext(todayIst: string, now: Date
       getMealCountsAndEnsureSnapshot(todayIst, MealType.LUNCH, now),
       getMealCountsAndEnsureSnapshot(todayIst, MealType.DINNER, now),
     ]),
-    getWasteAnalytics({ startDate: addIstDays(todayIst, -6), endDate: todayIst }),
-    getWasteAnalytics({ startDate: addIstDays(todayIst, -29), endDate: todayIst }),
   ]);
 
   const warnings: string[] = [];
@@ -81,10 +78,9 @@ export async function gatherReadOnlyAssistantContext(todayIst: string, now: Date
   const countsAvailable = countsRes.status === "fulfilled";
   if (!countsAvailable) warnings.push("Authoritative meal counts are currently unavailable.");
 
-  const wasteAvailable = waste7dRes.status === "fulfilled" && waste30dRes.status === "fulfilled";
-  if (!wasteAvailable) warnings.push("Food waste analytics are partially or wholly unavailable.");
+  const wasteAvailable = false;
 
-  if (!menuAvailable && !recommendationsAvailable && !countsAvailable && !wasteAvailable) {
+  if (!menuAvailable && !recommendationsAvailable && !countsAvailable) {
     throw new ServiceUnavailableError(
       "Unable to load MessMate operational context right now. Please refresh and try again.",
       "ASSISTANT_CONTEXT_UNAVAILABLE"
@@ -139,29 +135,8 @@ export async function gatherReadOnlyAssistantContext(todayIst: string, now: Date
           })),
         }
       : null,
-    wasteLast7Days:
-      waste7dRes.status === "fulfilled"
-        ? {
-            range: waste7dRes.value.analytics.range,
-            hasSufficientTrendData: waste7dRes.value.analytics.hasSufficientTrendData,
-            statusMessage: waste7dRes.value.analytics.statusMessage,
-            totals: waste7dRes.value.analytics.totals,
-            byMealType: waste7dRes.value.analytics.byMealType,
-            historicalComparison: waste7dRes.value.analytics.historicalComparison,
-          }
-        : null,
-    wasteLast30Days:
-      waste30dRes.status === "fulfilled"
-        ? {
-            range: waste30dRes.value.analytics.range,
-            hasSufficientTrendData: waste30dRes.value.analytics.hasSufficientTrendData,
-            statusMessage: waste30dRes.value.analytics.statusMessage,
-            totals: waste30dRes.value.analytics.totals,
-            byMealType: waste30dRes.value.analytics.byMealType,
-            ingredientBreakdown: waste30dRes.value.analytics.ingredientBreakdown.slice(0, 10),
-            historicalComparison: waste30dRes.value.analytics.historicalComparison,
-          }
-        : null,
+    wasteLast7Days: null,
+    wasteLast30Days: null,
   };
 
   return {

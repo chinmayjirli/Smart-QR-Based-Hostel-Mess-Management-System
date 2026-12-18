@@ -15,7 +15,7 @@ const SAFE_MODEL_NAME_REGEX = /^[a-zA-Z0-9._:/-]+$/;
  *   NVIDIA_ENABLED === "true" AND NVIDIA_API_KEY is valid AND NVIDIA_MODEL is non-empty.
  */
 export function isNvidiaProviderConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.NVIDIA_ENABLED !== "true") return false;
+  if (env.NVIDIA_ENABLED?.trim().toLowerCase() !== "true") return false;
   if (!isValidConfiguredSecret(env.NVIDIA_API_KEY)) return false;
   const model = env.NVIDIA_MODEL?.trim();
   return Boolean(model && SAFE_MODEL_NAME_REGEX.test(model));
@@ -32,7 +32,7 @@ export async function callNvidiaJsonCompletion(
   }
 ): Promise<{ model: string; rawText: string }> {
   const env = options?.env ?? process.env;
-  if (env.NVIDIA_ENABLED !== "true") {
+  if (env.NVIDIA_ENABLED?.trim().toLowerCase() !== "true") {
     throw new AiProviderError(
       "NVIDIA",
       "PROVIDER_DISABLED",

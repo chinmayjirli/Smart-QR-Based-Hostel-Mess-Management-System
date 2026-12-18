@@ -129,21 +129,23 @@ export function WelcomeHero({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/images/welcome-mobile-bg.png"
+        src="/images/backgrounds/welcome-dining-hall.webp"
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-80 lg:hidden"
+        decoding="async"
+        className="mm-backdrop-photo pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-90 lg:hidden"
       />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/images/welcome-desktop-bg.png"
+        src="/images/backgrounds/welcome-dining-hall.webp"
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none hidden lg:block absolute inset-0 w-full h-full object-cover opacity-80"
+        decoding="async"
+        className="mm-backdrop-photo pointer-events-none select-none hidden lg:block absolute inset-0 w-full h-full object-cover object-center opacity-90"
       />
 
       <div
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-light-surface/85 via-light-surface/65 to-light-surface/75 lg:bg-gradient-to-r lg:from-light-surface/80 lg:via-light-surface/55 lg:to-light-surface/60"
+        className="mm-veil-welcome pointer-events-none absolute inset-0"
         aria-hidden="true"
       />
 

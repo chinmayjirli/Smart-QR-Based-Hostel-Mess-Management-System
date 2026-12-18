@@ -364,8 +364,17 @@ export default function StudentDashboardPage() {
       userLabel={data?.id}
       approved={isApproved}
       refundBalancePaise={isOfflineSnapshot ? undefined : data?.refundBalancePaise}
-      mobileBg={isPending ? "/images/pending-mobile-bg.png" : "/images/dashboard-mobile-bg.png"}
-      desktopBg={isPending ? "/images/pending-desktop-bg.png" : "/images/dashboard-desktop-bg.png"}
+      mobileBg={
+        isPending
+          ? "/images/backgrounds/campus-courtyard.webp"
+          : "/images/backgrounds/dining-hall-sunlit.webp"
+      }
+      desktopBg={
+        isPending
+          ? "/images/backgrounds/campus-courtyard.webp"
+          : "/images/backgrounds/dining-hall-sunlit.webp"
+      }
+      tone={isPending ? "subtle" : "balanced"}
     >
       <RealtimeBridge
         events={[

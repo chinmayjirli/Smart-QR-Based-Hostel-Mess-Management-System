@@ -103,6 +103,11 @@
     --input: 240 5% 84%;
     --ring: 350 86% 38%;
     --radius: 0.625rem;
+    --mm-crimson: #a61e36;
+    --mm-navy: #243447;
+    --mm-warm-sand: #f3e8d5;
+    --mm-soft-peach: #e8b89d;
+    --mm-canvas: #faf8f5;
   }
 
   * {
@@ -417,7 +422,77 @@
   animation: mmQrFrameBeam 2.6s ease-in-out infinite;
 }
 
+/* MessMate Food-Themed Responsive Background Tokens & Overlays */
+.mm-backdrop-photo {
+  transition: opacity 320ms ease-out;
+}
+
+.mm-veil-welcome {
+  background: linear-gradient(
+    90deg,
+    rgba(250, 248, 245, 0.92) 0%,
+    rgba(250, 248, 245, 0.78) 48%,
+    rgba(243, 232, 213, 0.52) 100%
+  );
+}
+
+@media (max-width: 1023px) {
+  .mm-veil-welcome {
+    background: linear-gradient(
+      180deg,
+      rgba(250, 248, 245, 0.9) 0%,
+      rgba(250, 248, 245, 0.78) 52%,
+      rgba(243, 232, 213, 0.72) 100%
+    );
+  }
+}
+
+.mm-veil-auth {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 248, 245, 0.78) 0%,
+    rgba(243, 232, 213, 0.68) 50%,
+    rgba(250, 248, 245, 0.86) 100%
+  );
+}
+
+.mm-veil-balanced {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 248, 245, 0.88) 0%,
+    rgba(250, 248, 245, 0.8) 45%,
+    rgba(243, 232, 213, 0.82) 100%
+  );
+}
+
+.mm-veil-subtle {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 248, 245, 0.92) 0%,
+    rgba(250, 248, 245, 0.88) 55%,
+    rgba(243, 232, 213, 0.88) 100%
+  );
+}
+
+.mm-veil-data {
+  background: linear-gradient(
+    180deg,
+    rgba(250, 248, 245, 0.94) 0%,
+    rgba(250, 248, 245, 0.92) 60%,
+    rgba(243, 232, 213, 0.9) 100%
+  );
+}
+
+.mm-planner-hero-strip {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .mm-backdrop-photo {
+    transition: none;
+  }
   .mm-float-a,
   .mm-float-b,
   .mm-steam-1,

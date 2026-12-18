@@ -219,8 +219,9 @@ export default function StudentQrPage() {
     <StudentShell
       approved
       refundBalancePaise={profile?.refundBalancePaise}
-      mobileBg="/images/qr-mobile-bg.png"
-      desktopBg="/images/qr-desktop-bg.png"
+      mobileBg="/images/backgrounds/qr-token-table.webp"
+      desktopBg="/images/backgrounds/qr-token-table.webp"
+      tone="data"
     >
       <RealtimeBridge
         events={[

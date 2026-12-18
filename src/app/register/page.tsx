@@ -180,21 +180,23 @@ export default function RegisterPage() {
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/images/register-mobile-bg.png"
+        src="/images/backgrounds/campus-courtyard.webp"
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-80 lg:hidden"
+        decoding="async"
+        className="mm-backdrop-photo pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-85 lg:hidden"
       />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/images/register-desktop-bg.png"
+        src="/images/backgrounds/campus-courtyard.webp"
         alt=""
         aria-hidden="true"
-        className="pointer-events-none select-none hidden lg:block absolute inset-0 w-full h-full object-cover opacity-80"
+        decoding="async"
+        className="mm-backdrop-photo pointer-events-none select-none hidden lg:block absolute inset-0 w-full h-full object-cover object-center opacity-85"
       />
 
       <div
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-light-surface/80 via-light-surface/55 to-light-surface/70"
+        className="mm-veil-auth pointer-events-none absolute inset-0"
         aria-hidden="true"
       />
 

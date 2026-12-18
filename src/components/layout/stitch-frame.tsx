@@ -1,38 +1,58 @@
 "use client";
 
 import React from "react";
+import type { BackgroundTone } from "@/lib/ui/page-backgrounds";
+
+const VEIL_CLASS_BY_TONE: Record<BackgroundTone, string> = {
+  welcome: "mm-veil-welcome",
+  auth: "mm-veil-auth",
+  balanced: "mm-veil-balanced",
+  subtle: "mm-veil-subtle",
+  data: "mm-veil-data",
+};
+
+const PHOTO_OPACITY_BY_TONE: Record<BackgroundTone, string> = {
+  welcome: "opacity-90",
+  auth: "opacity-85",
+  balanced: "opacity-75",
+  subtle: "opacity-65",
+  data: "opacity-50",
+};
 
 export function StitchBackdropLayer({
   mobileBg,
   desktopBg,
+  objectPosition = "object-center",
+  tone = "subtle",
 }: {
   mobileBg: string;
   desktopBg: string;
+  objectPosition?: string;
+  tone?: BackgroundTone;
 }) {
+  const veilClass = VEIL_CLASS_BY_TONE[tone];
+  const opacityClass = PHOTO_OPACITY_BY_TONE[tone];
+
   return (
     <>
-      <picture className="pointer-events-none select-none absolute inset-0 block w-full h-full">
+      <picture className="pointer-events-none select-none absolute inset-0 block w-full h-full overflow-hidden">
         <source media="(min-width: 1024px)" srcSet={desktopBg} />
         <img
           src={mobileBg}
           alt=""
           aria-hidden="true"
-          loading="lazy"
+          loading="eager"
           decoding="async"
-          fetchPriority="low"
-          className="w-full h-full object-cover opacity-80"
+          className={`mm-backdrop-photo w-full h-full object-cover ${objectPosition} ${opacityClass}`}
         />
       </picture>
-      <div
-        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-light-surface/80 via-light-surface/55 to-light-surface/65"
-        aria-hidden="true"
-      />
+      <div className={`pointer-events-none absolute inset-0 ${veilClass}`} aria-hidden="true" />
       <div
         className="pointer-events-none select-none absolute inset-0 overflow-hidden z-[5]"
         aria-hidden="true"
       >
         <svg
-          className="mm-float-a absolute -top-4 right-2 w-28 h-28 lg:top-12 lg:right-8 lg:w-36 lg:h-36 text-light-primary opacity-[0.14]"
+          className="mm-float-a absolute -top-4 right-2 w-28 h-28 lg:top-12 lg:right-8 lg:w-36 lg:h-36 text-light-primary opacity-[0.1]"
           viewBox="0 0 120 120"
           fill="none"
         >
@@ -73,7 +93,7 @@ export function StitchBackdropLayer({
           />
         </svg>
         <svg
-          className="mm-float-b absolute bottom-20 -left-6 w-32 h-32 lg:bottom-10 lg:left-8 lg:w-40 lg:h-40 text-charcoal opacity-[0.09]"
+          className="mm-float-b absolute bottom-20 -left-6 w-32 h-32 lg:bottom-10 lg:left-8 lg:w-40 lg:h-40 text-charcoal opacity-[0.07]"
           viewBox="0 0 120 120"
           fill="none"
         >

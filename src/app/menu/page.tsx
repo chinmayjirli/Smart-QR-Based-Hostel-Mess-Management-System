@@ -99,8 +99,9 @@ export default function StudentMenuPage() {
   return (
     <StudentShell
       approved
-      mobileBg="/images/menu-mobile-bg.png"
-      desktopBg="/images/menu-desktop-bg.png"
+      mobileBg="/images/backgrounds/veg-thali-spread.webp"
+      desktopBg="/images/backgrounds/veg-thali-spread.webp"
+      tone="balanced"
     >
       <RealtimeBridge
         events={[

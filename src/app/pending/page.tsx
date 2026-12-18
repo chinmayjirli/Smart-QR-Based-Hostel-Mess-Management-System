@@ -43,8 +43,9 @@ export default function PendingStatusPage() {
   return (
     <StudentShell
       approved={false}
-      mobileBg="/images/pending-mobile-bg.png"
-      desktopBg="/images/pending-desktop-bg.png"
+      mobileBg="/images/backgrounds/campus-courtyard.webp"
+      desktopBg="/images/backgrounds/campus-courtyard.webp"
+      tone="subtle"
     >
       <PendingStatusContent />
     </StudentShell>

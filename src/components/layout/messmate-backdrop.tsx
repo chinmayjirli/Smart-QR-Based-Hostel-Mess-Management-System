@@ -1,22 +1,54 @@
 import React from "react";
+import type { BackgroundTone, PageBackgroundConfig } from "@/lib/ui/page-backgrounds";
+
+const VEIL_CLASS_BY_TONE: Record<BackgroundTone, string> = {
+  welcome: "mm-veil-welcome",
+  auth: "mm-veil-auth",
+  balanced: "mm-veil-balanced",
+  subtle: "mm-veil-subtle",
+  data: "mm-veil-data",
+};
 
 /**
- * Shared Stitch MessMate ambient culinary backdrop with top 4px crimson bar
- * and gentle CSS-only floating linework SVGs (respects prefers-reduced-motion).
+ * Shared Stitch MessMate culinary photo + ambient linework backdrop with top 4px crimson bar.
+ * Preserves high contrast over solid card surfaces while rendering page-specific food photography.
  */
-export function MessMateBackdrop() {
+export function MessMateBackdrop({
+  background,
+}: {
+  background?: PageBackgroundConfig;
+}) {
+  const veilClass = background ? VEIL_CLASS_BY_TONE[background.tone] : "mm-veil-auth";
+
   return (
     <>
-      <div
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(217,47,64,0.06),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(24,24,27,0.04),transparent_55%)]"
-        aria-hidden="true"
-      />
+      {background ? (
+        <>
+          <picture className="pointer-events-none select-none absolute inset-0 block w-full h-full overflow-hidden">
+            <source media="(min-width: 1024px)" srcSet={background.desktopBg} />
+            <img
+              src={background.mobileBg}
+              alt=""
+              aria-hidden="true"
+              loading="eager"
+              decoding="async"
+              className={`mm-backdrop-photo w-full h-full object-cover ${background.objectPosition} opacity-85`}
+            />
+          </picture>
+          <div className={`pointer-events-none absolute inset-0 ${veilClass}`} aria-hidden="true" />
+        </>
+      ) : (
+        <div
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,rgba(217,47,64,0.06),transparent_55%),radial-gradient(ellipse_at_bottom_left,rgba(24,24,27,0.04),transparent_55%)]"
+          aria-hidden="true"
+        />
+      )}
       <div
         className="pointer-events-none absolute inset-0 z-0 select-none overflow-hidden"
         aria-hidden="true"
       >
         <svg
-          className="mm-float-a absolute right-4 top-14 h-28 w-28 text-light-primary opacity-[0.11] sm:right-8 sm:h-36 sm:w-36"
+          className="mm-float-a absolute right-4 top-14 h-28 w-28 text-light-primary opacity-[0.1] sm:right-8 sm:h-36 sm:w-36"
           viewBox="0 0 120 120"
           fill="none"
         >

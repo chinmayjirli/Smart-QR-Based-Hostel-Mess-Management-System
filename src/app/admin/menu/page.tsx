@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { resolveDishThumbnail } from "@/lib/menu/dish-images";
 import { toIstDateString } from "@/lib/time/ist";
 
 interface MenuDayDto {
@@ -549,22 +550,37 @@ export default function AdminMenuPage() {
                       { type: MealType.BREAKFAST, title: "Breakfast", items: day.breakfast },
                       { type: MealType.LUNCH, title: "Lunch", items: day.lunch },
                       { type: MealType.DINNER, title: "Dinner", items: day.dinner },
-                    ].map((slot) => (
-                      <button
-                        key={slot.type}
-                        type="button"
-                        onClick={() => {
-                          setEditCycleDay(day.dayIndex);
-                          setEditCycleMeal(slot.type);
-                        }}
-                        className="rounded bg-muted/40 p-2 text-left transition hover:bg-muted"
-                      >
-                        <strong className="block">{slot.title}</strong>
-                        <p className="mt-1 text-muted-foreground">
-                          {slot.items.length > 0 ? slot.items.join(" + ") : "Not set"}
-                        </p>
-                      </button>
-                    ))}
+                    ].map((slot) => {
+                      const thumb = resolveDishThumbnail(slot.items[0] ?? slot.title);
+                      return (
+                        <button
+                          key={slot.type}
+                          type="button"
+                          onClick={() => {
+                            setEditCycleDay(day.dayIndex);
+                            setEditCycleMeal(slot.type);
+                          }}
+                          className="flex items-start gap-2.5 rounded-lg border border-light-outline-variant/60 bg-light-surface-subtle p-2.5 text-left transition hover:bg-muted"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={thumb.src}
+                            alt={thumb.alt}
+                            width={40}
+                            height={40}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-10 w-10 shrink-0 rounded-md object-cover border border-light-outline-variant/60"
+                          />
+                          <div className="min-w-0">
+                            <strong className="block text-light-on-surface">{slot.title}</strong>
+                            <p className="mt-0.5 text-muted-foreground">
+                              {slot.items.length > 0 ? slot.items.join(" + ") : "Not set"}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ))
@@ -612,19 +628,37 @@ export default function AdminMenuPage() {
                   )}
                 </div>
                 <div className="grid gap-2 sm:grid-cols-3">
-                  {d.meals.map((m) => (
-                    <div key={m.mealType} className="rounded bg-muted/40 p-2">
-                      <div className="flex items-center justify-between">
-                        <strong>{m.mealType}</strong>
-                        <Badge variant={m.isMealClosed ? "destructive" : "outline"}>
-                          {m.isMealClosed ? "CLOSED" : m.source}
-                        </Badge>
+                  {d.meals.map((m) => {
+                    const thumb = resolveDishThumbnail(m.dishes[0] ?? m.mealType);
+                    return (
+                      <div
+                        key={m.mealType}
+                        className="flex items-start gap-2.5 rounded-lg border border-light-outline-variant/60 bg-light-surface-subtle p-2.5"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={thumb.src}
+                          alt={thumb.alt}
+                          width={36}
+                          height={36}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-9 w-9 shrink-0 rounded-md object-cover border border-light-outline-variant/60"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <strong>{m.mealType}</strong>
+                            <Badge variant={m.isMealClosed ? "destructive" : "outline"}>
+                              {m.isMealClosed ? "CLOSED" : m.source}
+                            </Badge>
+                          </div>
+                          <p className="mt-1 text-muted-foreground">
+                            {m.dishes.length > 0 ? m.dishes.join(" + ") : "menu not published"}
+                          </p>
+                        </div>
                       </div>
-                      <p className="mt-1 text-muted-foreground">
-                        {m.dishes.length > 0 ? m.dishes.join(" + ") : "menu not published"}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             ))}

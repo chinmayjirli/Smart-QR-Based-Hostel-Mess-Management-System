@@ -304,27 +304,38 @@ export default function MealPreparationPlannerPage() {
           void loadSlotContext(mealDate, mealType);
         }}
       />
-      <div className="-mx-3.5 -my-5 min-h-full bg-[#FAF8F5] px-3.5 py-5 font-body text-[#243447] sm:-mx-6 sm:px-6 lg:-mx-8 lg:-my-6 lg:px-8 lg:py-6">
+      <div className="min-h-full font-body text-[#243447]">
         <div className="mx-auto flex max-w-[1280px] flex-col gap-5 sm:gap-6">
-          <header className="flex flex-col gap-4 border-b border-[#E8E2D9] pb-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3.5">
-              <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E8B89D]/70 bg-[#F3E8D5] text-[#A61E36]">
-                <ChefHat className="h-5 w-5" aria-hidden="true" />
+          <header
+            className="mm-planner-hero-strip relative overflow-hidden rounded-2xl border border-[#E8E2D9] bg-[#FAF8F5] px-4 py-4 shadow-sm sm:px-6 sm:py-5"
+            style={{
+              backgroundImage: "url('/images/backgrounds/fresh-kitchen-ingredients.webp')",
+            }}
+          >
+            <div
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#FAF8F5]/95 via-[#FAF8F5]/90 to-[#F3E8D5]/75"
+              aria-hidden="true"
+            />
+            <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-3.5">
+                <div className="hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#E8B89D]/70 bg-[#F3E8D5] text-[#A61E36] shadow-sm">
+                  <ChefHat className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h1 className="font-headline text-[22px] sm:text-[26px] font-bold leading-tight text-[#243447]">
+                    Meal Preparation Planner
+                  </h1>
+                  <p className="mt-1 text-[13px] sm:text-[14px] text-[#526071]">
+                    Calculate the ingredients required for each meal using live student booking data.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="font-headline text-[22px] sm:text-[26px] font-bold leading-tight text-[#243447]">
-                  Meal Preparation Planner
-                </h1>
-                <p className="mt-1 text-[13px] sm:text-[14px] text-[#526071]">
-                  Calculate the ingredients required for each meal using live student booking data.
-                </p>
-              </div>
-            </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="rounded-full border border-[#E8B89D] bg-[#F3E8D5]/60 px-3 py-1 text-[11px] font-semibold text-[#243447]">
-                100% Vegetarian Mess
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="rounded-full border border-[#E8B89D] bg-white/95 px-3 py-1 text-[11px] font-semibold text-[#243447] shadow-sm">
+                  100% Vegetarian Mess
+                </span>
+              </div>
             </div>
           </header>
 

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { StitchBackdropLayer } from "@/components/layout/stitch-frame";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
+import { resolveAdminPageBackground } from "@/lib/ui/page-backgrounds";
 import { ConnectionStatusPill } from "@/components/realtime/connection-status-pill";
 import {
   RealtimeProvider,
@@ -421,9 +422,16 @@ function AdminShellInner({
     window.location.assign("/");
   };
 
+  const adminBackground = resolveAdminPageBackground(pathname);
+
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface text-light-on-surface">
-      <StitchBackdropLayer mobileBg="/images/admin-bg.png" desktopBg="/images/admin-bg.png" />
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#FAF8F5] text-light-on-surface">
+      <StitchBackdropLayer
+        mobileBg={adminBackground.mobileBg}
+        desktopBg={adminBackground.desktopBg}
+        objectPosition={adminBackground.objectPosition}
+        tone={adminBackground.tone}
+      />
 
       {/* Mobile Drawer */}
       {drawerOpen && (

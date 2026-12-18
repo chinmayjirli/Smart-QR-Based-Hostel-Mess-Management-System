@@ -33,6 +33,7 @@ import {
 import { formatInr } from "@/lib/money/paise";
 import { clearAllAccountOfflineData } from "@/lib/pwa/offline-cache";
 import { formatIstDateTime } from "@/lib/time/ist";
+import { resolveStudentPageBackground, type BackgroundTone } from "@/lib/ui/page-backgrounds";
 
 const PRIMARY_STUDENT_NAV = [
   { href: "/dashboard", mobileLabel: "Home", desktopLabel: "Dashboard" },
@@ -73,8 +74,10 @@ export function StudentShell({
   userLabel,
   approved = false,
   refundBalancePaise,
-  mobileBg = "/images/dashboard-mobile-bg.png",
-  desktopBg = "/images/dashboard-desktop-bg.png",
+  mobileBg,
+  desktopBg,
+  objectPosition,
+  tone,
   children,
 }: {
   userLabel?: string;
@@ -82,6 +85,8 @@ export function StudentShell({
   refundBalancePaise?: number;
   mobileBg?: string;
   desktopBg?: string;
+  objectPosition?: string;
+  tone?: BackgroundTone;
   children: React.ReactNode;
 }) {
   return (
@@ -92,6 +97,8 @@ export function StudentShell({
           refundBalancePaise={refundBalancePaise}
           mobileBg={mobileBg}
           desktopBg={desktopBg}
+          objectPosition={objectPosition}
+          tone={tone}
         >
           {children}
         </StudentShellInner>
@@ -103,14 +110,18 @@ export function StudentShell({
 function StudentShellInner({
   approved = false,
   refundBalancePaise,
-  mobileBg = "/images/dashboard-mobile-bg.png",
-  desktopBg = "/images/dashboard-desktop-bg.png",
+  mobileBg,
+  desktopBg,
+  objectPosition,
+  tone,
   children,
 }: {
   approved?: boolean;
   refundBalancePaise?: number;
   mobileBg?: string;
   desktopBg?: string;
+  objectPosition?: string;
+  tone?: BackgroundTone;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -294,12 +305,23 @@ function StudentShellInner({
     window.location.assign("/");
   };
 
+  const routeBg = resolveStudentPageBackground(pathname);
+  const resolvedMobileBg = mobileBg ?? routeBg.mobileBg;
+  const resolvedDesktopBg = desktopBg ?? routeBg.desktopBg;
+  const resolvedObjectPos = objectPosition ?? routeBg.objectPosition;
+  const resolvedTone = tone ?? routeBg.tone;
+
   return (
     <div
       id="messmate-root"
-      className="relative overflow-x-hidden min-h-screen w-full flex flex-col justify-between bg-light-surface-subtle"
+      className="relative overflow-x-hidden min-h-screen w-full flex flex-col justify-between bg-[#FAF8F5]"
     >
-      <StitchBackdropLayer mobileBg={mobileBg} desktopBg={desktopBg} />
+      <StitchBackdropLayer
+        mobileBg={resolvedMobileBg}
+        desktopBg={resolvedDesktopBg}
+        objectPosition={resolvedObjectPos}
+        tone={resolvedTone}
+      />
 
       <div
         className={`relative z-10 flex-1 flex flex-col justify-between max-w-6xl w-full mx-auto px-3 sm:px-6 lg:px-8 pt-3.5 sm:pt-5 lg:pt-6 gap-4 lg:gap-6 ${

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu, UtensilsCrossed, X } from "lucide-react";
 import { MessMateBackdrop } from "@/components/layout/messmate-backdrop";
 import { Button } from "@/components/ui/button";
+import { resolveAppShellBackground, type PageBackgroundConfig } from "@/lib/ui/page-backgrounds";
 
 export interface NavLinkItem {
   href: string;
@@ -19,6 +20,7 @@ interface AppShellProps {
   navLinks?: NavLinkItem[];
   onLogout?: () => void;
   rightSlot?: React.ReactNode;
+  background?: PageBackgroundConfig;
   children: React.ReactNode;
 }
 
@@ -29,14 +31,16 @@ export function AppShell({
   navLinks = [],
   onLogout,
   rightSlot,
+  background,
   children,
 }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pathname = usePathname();
+  const resolvedBackground = background ?? resolveAppShellBackground(pathname);
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-light-surface-subtle text-light-on-surface">
-      <MessMateBackdrop />
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#FAF8F5] text-light-on-surface">
+      <MessMateBackdrop background={resolvedBackground} />
 
       <header className="sticky top-0 z-40 w-full border-b border-light-outline-variant bg-light-surface/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">

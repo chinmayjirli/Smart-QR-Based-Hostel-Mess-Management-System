@@ -570,8 +570,9 @@ export default function StudentMealsPage() {
     <StudentShell
       approved
       refundBalancePaise={meta.refundBalancePaise}
-      mobileBg="/images/cancel-mobile-bg.png"
-      desktopBg="/images/cancel-desktop-bg.png"
+      mobileBg="/images/backgrounds/mess-serving-counter.webp"
+      desktopBg="/images/backgrounds/mess-serving-counter.webp"
+      tone="subtle"
     >
       <RealtimeBridge
         events={[
